@@ -152,7 +152,12 @@ export function Binder({ setId }: { setId: string }) {
           <div className="muted small">First time only — this set is saved on your device after this.</div>
         </div>
       )}
-      {error && <div className="error-box" style={{ marginBottom: 10 }}>{error}</div>}
+      {error && (
+        <div className="error-box row" style={{ marginBottom: 10 }}>
+          <span style={{ flex: 1 }}>{error}</span>
+          {!data && <button className="btn small" onClick={setState.retry}>Try again</button>}
+        </div>
+      )}
 
       {data && (
         <>

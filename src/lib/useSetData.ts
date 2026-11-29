@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchSet, getCachedSet } from '../data/setData';
 import type { SetData, SetSummary } from '../data/types';
+import { recordSnapshot } from '../store/snapshots';
 
 /** In-memory copy of every set opened this session, shared across screens. */
 const memory = new Map<string, SetData>();
@@ -21,7 +22,8 @@ export interface SetLoadState {
   progress?: { done: number; total: number; label: string };
   error?: string;
   refreshing: boolean;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<SetData | undefined>;
+  retry: () => void;
 }
 
 export function useSetData(summary: SetSummary | undefined): SetLoadState {
@@ -30,6 +32,7 @@ export function useSetData(summary: SetSummary | undefined): SetLoadState {
   const [refreshing, setRefreshing] = useState(false);
   const [progress, setProgress] = useState<SetLoadState['progress']>();
   const [error, setError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!summary) return;
@@ -47,6 +50,7 @@ export function useSetData(summary: SetSummary | undefined): SetLoadState {
         const cached = await getCachedSet(summary.id);
         const d = cached ?? (await fetchSet(summary, (done, total, label) => alive && setProgress({ done, total, label })));
         rememberSet(d);
+        if (!cached) recordSnapshot(d); // first download counts as a price refresh
         if (alive) setData(d);
       } catch (e) {
         if (alive) setError(`Couldn't load this set (${(e as Error).message}). Check your connection and try again.`);
@@ -57,7 +61,9 @@ export function useSetData(summary: SetSummary | undefined): SetLoadState {
     return () => {
       alive = false;
     };
-  }, [summary?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [summary?.id, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const retry = useCallback(() => setAttempt((a) => a + 1), []);
 
   const refresh = useCallback(async () => {
     if (!summary) return;
@@ -66,7 +72,9 @@ export function useSetData(summary: SetSummary | undefined): SetLoadState {
     try {
       const d = await fetchSet(summary, (done, total, label) => setProgress({ done, total, label }));
       rememberSet(d);
+      recordSnapshot(d);
       setData(d);
+      return d;
     } catch (e) {
       setError(`Price refresh failed (${(e as Error).message}). Your previous prices are still shown.`);
     } finally {
@@ -75,7 +83,7 @@ export function useSetData(summary: SetSummary | undefined): SetLoadState {
     }
   }, [summary]);
 
-  return { data, loading, progress, error, refreshing, refresh };
+  return { data, loading, progress, error, refreshing, refresh, retry };
 }
 
 /** Loads cached data (no network) for several sets — used for home-screen totals. */
@@ -105,4 +113,12 @@ export function useCachedSets(ids: string[]): Record<string, SetData> {
     };
   }, [idKey]); // eslint-disable-line react-hooks/exhaustive-deps
   return map;
+}
+
+/** Re-download one set's prices outside of a binder view (home-screen "Refresh all"). */
+export async function refreshSetPrices(summary: SetSummary): Promise<SetData> {
+  const d = await fetchSet(summary);
+  rememberSet(d);
+  recordSnapshot(d);
+  return d;
 }

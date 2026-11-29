@@ -32,6 +32,7 @@ function scheduleSave() {
 }
 async function flush() {
   clearTimeout(saveTimer);
+  saveTimer = undefined;
   try {
     await adapter.save(state);
     if (saveError) {

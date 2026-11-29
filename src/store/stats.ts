@@ -1,0 +1,82 @@
+// All the numbers: completion, value owned, cost to complete — for one copy or all copies.
+import type { SetData, Slot } from '../data/types';
+import type { Expense, SetCollection } from './types';
+
+export const ALL = 'all';
+export type CopyView = string; // a copy id, or ALL
+
+export interface SetStats {
+  ownedCount: number;
+  totalCount: number;
+  pct: number;
+  valueOwned: number;
+  costToComplete: number;
+  completeValue: number;
+  /** Slots with no known price (counted as $0). */
+  unpriced: number;
+  extrasCount: number;
+  extrasValue: number;
+  perCopy: { id: string; name: string; owned: number; total: number; pct: number }[];
+}
+
+export function ownedCountFor(sc: SetCollection, slotKey: string) {
+  let n = 0;
+  for (const c of sc.copies) if (sc.owned[c.id]?.[slotKey]) n++;
+  return n;
+}
+
+export function computeStats(data: SetData, sc: SetCollection, view: CopyView): SetStats {
+  const copies = view === ALL ? sc.copies : sc.copies.filter((c) => c.id === view);
+  const k = copies.length || 1;
+  let ownedCount = 0;
+  let valueOwned = 0;
+  let costToComplete = 0;
+  let completeValue = 0;
+  let unpriced = 0;
+  let extrasCount = 0;
+  let extrasValue = 0;
+  const perCopyOwned = new Map(sc.copies.map((c) => [c.id, 0]));
+  for (const slot of data.slots) {
+    const price = slot.price ?? 0;
+    if (slot.price == null) unpriced++;
+    let have = 0;
+    for (const c of copies) if (sc.owned[c.id]?.[slot.key]) have++;
+    for (const c of sc.copies) if (sc.owned[c.id]?.[slot.key]) perCopyOwned.set(c.id, perCopyOwned.get(c.id)! + 1);
+    ownedCount += have;
+    valueOwned += have * price;
+    costToComplete += (k - have) * price;
+    completeValue += k * price;
+    const ex = sc.extras[slot.key] ?? 0;
+    if (ex) {
+      extrasCount += ex;
+      extrasValue += ex * price;
+    }
+  }
+  const totalCount = data.slots.length * k;
+  // Spare cards are part of what you hold, so they count in the "All copies" value.
+  if (view === ALL) valueOwned += extrasValue;
+  return {
+    ownedCount,
+    totalCount,
+    pct: totalCount ? ownedCount / totalCount : 0,
+    valueOwned,
+    costToComplete,
+    completeValue,
+    unpriced,
+    extrasCount,
+    extrasValue,
+    perCopy: sc.copies.map((c) => {
+      const owned = perCopyOwned.get(c.id) ?? 0;
+      return { id: c.id, name: c.name, owned, total: data.slots.length, pct: data.slots.length ? owned / data.slots.length : 0 };
+    }),
+  };
+}
+
+export function spentFor(expenses: Expense[], setId: string | null) {
+  return expenses.filter((e) => (setId == null ? true : e.setId === setId)).reduce((a, e) => a + e.amount, 0);
+}
+
+/** Copies (by id) that still need this slot. */
+export function copiesNeeding(sc: SetCollection, slot: Slot) {
+  return sc.copies.filter((c) => !sc.owned[c.id]?.[slot.key]);
+}

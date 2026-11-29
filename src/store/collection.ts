@@ -1,0 +1,243 @@
+// The collection store: one source of truth, saved automatically after every change.
+import { useSyncExternalStore } from 'react';
+import { LocalStorageAdapter, type PersistenceAdapter } from './persistence';
+import {
+  emptyCollection,
+  MAX_COPIES,
+  type CollectionState,
+  type Condition,
+  type CopyInfo,
+  type Expense,
+  type Layout,
+  type SetCollection,
+  type Snapshot,
+} from './types';
+
+let adapter: PersistenceAdapter = new LocalStorageAdapter();
+let state: CollectionState = emptyCollection();
+let ready = false;
+let saveError: string | null = null;
+const listeners = new Set<() => void>();
+
+const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+
+function emit() {
+  listeners.forEach((l) => l());
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 250);
+}
+async function flush() {
+  clearTimeout(saveTimer);
+  try {
+    await adapter.save(state);
+    if (saveError) {
+      saveError = null;
+      emit();
+    }
+  } catch {
+    saveError = "Couldn't save — your browser's storage may be full. Export a backup now.";
+    emit();
+  }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => {
+    if (saveTimer) adapter.save(state);
+  });
+}
+
+function update(fn: (draft: CollectionState) => CollectionState) {
+  state = { ...fn(state), updatedAt: Date.now() };
+  emit();
+  scheduleSave();
+}
+
+export async function initCollection(a?: PersistenceAdapter) {
+  if (a) adapter = a;
+  const loaded = await adapter.load();
+  state = loaded ?? emptyCollection();
+  ready = true;
+  emit();
+}
+
+export function setAdapter(a: PersistenceAdapter) {
+  adapter = a;
+  return flush();
+}
+
+export function getState() {
+  return state;
+}
+
+export function useCollection(): CollectionState {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => state,
+  );
+}
+
+export function useStoreStatus() {
+  useCollection();
+  return { ready, saveError, adapterName: adapter.name };
+}
+
+// ---------- Set & copies ----------
+
+export const defaultSetCollection = (): SetCollection => ({
+  copies: [{ id: 'c1', name: 'Copy 1' }],
+  owned: {},
+  extras: {},
+  updatedAt: Date.now(),
+});
+
+/** The set's collection, or the default (1 copy) if you haven't touched it yet. */
+export function setCollectionOf(s: CollectionState, setId: string): SetCollection {
+  return s.sets[setId] ?? defaultSetCollection();
+}
+
+function updateSet(setId: string, fn: (sc: SetCollection) => SetCollection) {
+  update((s) => ({
+    ...s,
+    sets: { ...s.sets, [setId]: { ...fn(setCollectionOf(s, setId)), updatedAt: Date.now() } },
+  }));
+}
+
+function nextCopyId(copies: CopyInfo[]) {
+  let n = copies.length + 1;
+  const ids = new Set(copies.map((c) => c.id));
+  while (ids.has(`c${n}`)) n++;
+  return `c${n}`;
+}
+
+export function addCopy(setId: string) {
+  updateSet(setId, (sc) => {
+    if (sc.copies.length >= MAX_COPIES) return sc;
+    const names = new Set(sc.copies.map((c) => c.name));
+    let n = sc.copies.length + 1;
+    while (names.has(`Copy ${n}`)) n++;
+    return { ...sc, copies: [...sc.copies, { id: nextCopyId(sc.copies), name: `Copy ${n}` }] };
+  });
+}
+
+export function removeCopy(setId: string, copyId: string) {
+  updateSet(setId, (sc) => {
+    if (sc.copies.length <= 1) return sc;
+    const owned = { ...sc.owned };
+    delete owned[copyId];
+    return { ...sc, copies: sc.copies.filter((c) => c.id !== copyId), owned };
+  });
+}
+
+/** Set how many copies you're building (1–10). Removing only drops the last copies. */
+export function setCopyCount(setId: string, count: number) {
+  const target = Math.max(1, Math.min(MAX_COPIES, Math.round(count)));
+  let sc = setCollectionOf(state, setId);
+  while (sc.copies.length < target) {
+    addCopy(setId);
+    sc = setCollectionOf(state, setId);
+  }
+  while (sc.copies.length > target) {
+    removeCopy(setId, sc.copies[sc.copies.length - 1].id);
+    sc = setCollectionOf(state, setId);
+  }
+}
+
+export function renameCopy(setId: string, copyId: string, name: string) {
+  updateSet(setId, (sc) => ({ ...sc, copies: sc.copies.map((c) => (c.id === copyId ? { ...c, name: name.slice(0, 40) } : c)) }));
+}
+
+export function copyHasData(sc: SetCollection, copyId: string) {
+  return Object.keys(sc.owned[copyId] ?? {}).length > 0;
+}
+
+// ---------- Ownership ----------
+
+export function isOwned(sc: SetCollection, copyId: string, slotKey: string) {
+  return !!sc.owned[copyId]?.[slotKey];
+}
+
+export function setOwned(setId: string, copyId: string, slotKey: string, owned: boolean) {
+  updateSet(setId, (sc) => {
+    const copy = { ...(sc.owned[copyId] ?? {}) };
+    if (owned) copy[slotKey] = copy[slotKey] ?? {};
+    else delete copy[slotKey];
+    return { ...sc, owned: { ...sc.owned, [copyId]: copy } };
+  });
+}
+
+export function toggleOwned(setId: string, copyId: string, slotKey: string) {
+  setOwned(setId, copyId, slotKey, !isOwned(setCollectionOf(state, setId), copyId, slotKey));
+}
+
+export function setCondition(setId: string, copyId: string, slotKey: string, c: Condition | undefined) {
+  updateSet(setId, (sc) => {
+    const copy = { ...(sc.owned[copyId] ?? {}) };
+    copy[slotKey] = c ? { ...(copy[slotKey] ?? {}), c } : { ...(copy[slotKey] ?? {}), c: undefined };
+    if (!c) delete copy[slotKey].c;
+    return { ...sc, owned: { ...sc.owned, [copyId]: copy } };
+  });
+}
+
+export function setExtras(setId: string, slotKey: string, n: number) {
+  updateSet(setId, (sc) => {
+    const extras = { ...sc.extras };
+    const v = Math.max(0, Math.min(999, Math.round(n || 0)));
+    if (v) extras[slotKey] = v;
+    else delete extras[slotKey];
+    return { ...sc, extras };
+  });
+}
+
+/** Moves one spare card into a copy that's missing it. */
+export function applyExtraToCopy(setId: string, slotKey: string, copyId: string) {
+  const sc = setCollectionOf(state, setId);
+  if (!(sc.extras[slotKey] > 0) || isOwned(sc, copyId, slotKey)) return;
+  setExtras(setId, slotKey, sc.extras[slotKey] - 1);
+  setOwned(setId, copyId, slotKey, true);
+}
+
+// ---------- Expenses ----------
+
+export function addExpense(e: Omit<Expense, 'id'>) {
+  update((s) => ({ ...s, expenses: [...s.expenses, { ...e, id: uid() }] }));
+}
+export function updateExpense(id: string, patch: Partial<Omit<Expense, 'id'>>) {
+  update((s) => ({ ...s, expenses: s.expenses.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
+}
+export function deleteExpense(id: string) {
+  update((s) => ({ ...s, expenses: s.expenses.filter((e) => e.id !== id) }));
+}
+
+// ---------- Value history ----------
+
+/** Records a value snapshot. Several refreshes on the same day keep only the latest. */
+export function addSnapshot(snap: Snapshot) {
+  update((s) => {
+    const day = new Date(snap.at).toDateString();
+    const rest = s.snapshots.filter((x) => !(x.setId === snap.setId && new Date(x.at).toDateString() === day));
+    return { ...s, snapshots: [...rest, snap].sort((a, b) => a.at - b.at) };
+  });
+}
+
+// ---------- Settings & bulk ----------
+
+export function setLayout(layout: Layout) {
+  update((s) => ({ ...s, settings: { ...s.settings, layout } }));
+}
+
+export function replaceCollection(next: CollectionState) {
+  update(() => next);
+  return flush();
+}
+
+export function startedSetIds(s: CollectionState): string[] {
+  return Object.entries(s.sets)
+    .filter(([, sc]) => Object.values(sc.owned).some((m) => Object.keys(m).length > 0))
+    .map(([id]) => id);
+}

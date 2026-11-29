@@ -1,0 +1,76 @@
+// Your collection — everything you enter. Stored on this device and exported/imported as a backup.
+
+export type Condition = 'NM' | 'LP' | 'MP' | 'HP';
+export const CONDITIONS: Condition[] = ['NM', 'LP', 'MP', 'HP'];
+export const CONDITION_NAMES: Record<Condition, string> = {
+  NM: 'Near Mint',
+  LP: 'Lightly Played',
+  MP: 'Moderately Played',
+  HP: 'Heavily Played',
+};
+
+export type Layout = '2x2' | '3x3' | '4x3' | '4x4';
+export const LAYOUTS: Layout[] = ['2x2', '3x3', '4x3', '4x4'];
+export const MAX_COPIES = 10;
+
+export interface CopyInfo {
+  id: string;
+  name: string;
+}
+
+export interface OwnedEntry {
+  /** Condition for this copy's card (optional). */
+  c?: Condition;
+}
+
+export interface SetCollection {
+  copies: CopyInfo[];
+  /** copyId -> slotKey -> entry. Presence means "owned in that copy". */
+  owned: Record<string, Record<string, OwnedEntry>>;
+  /** slotKey -> number of spare cards beyond your copies. */
+  extras: Record<string, number>;
+  updatedAt: number;
+}
+
+export interface Expense {
+  id: string;
+  amount: number;
+  /** YYYY-MM-DD */
+  date: string;
+  note?: string;
+  /** Set it was entered under, or null for general (home screen). */
+  setId: string | null;
+}
+
+export interface Snapshot {
+  /** epoch ms */
+  at: number;
+  setId: string;
+  valueOwned: number;
+  completeValue: number;
+  costToComplete: number;
+  ownedCount: number;
+  totalCount: number;
+}
+
+export interface Settings {
+  layout: Layout;
+}
+
+export interface CollectionState {
+  schema: 1;
+  sets: Record<string, SetCollection>;
+  expenses: Expense[];
+  snapshots: Snapshot[];
+  settings: Settings;
+  updatedAt: number;
+}
+
+export const emptyCollection = (): CollectionState => ({
+  schema: 1,
+  sets: {},
+  expenses: [],
+  snapshots: [],
+  settings: { layout: '3x3' },
+  updatedAt: Date.now(),
+});

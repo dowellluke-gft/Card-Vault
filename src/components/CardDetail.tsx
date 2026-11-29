@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SetData, Slot } from '../data/types';
 import type { SetCollection } from '../store/types';
 import { dateLabel, money } from '../lib/format';
@@ -17,13 +17,25 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
   const links = findLinks(slot, data.name, data.official);
   const [imgFailed, setImgFailed] = useState(false);
   const big = slot.image?.replace('/low.webp', '/high.webp');
+  // Show the small image straight away, then swap in the sharp one once it has downloaded.
+  const [hiLoaded, setHiLoaded] = useState<string | null>(null);
+  useEffect(() => {
+    if (!big) return;
+    const img = new Image();
+    img.onload = () => setHiLoaded(big);
+    img.src = big;
+    return () => {
+      img.onload = null;
+    };
+  }, [big]);
+  const shown = hiLoaded === big ? big : slot.image;
 
   return (
     <Modal title={`#${slot.localId} ${slot.name}`} onClose={onClose} wide>
       <div className="detail">
         <div className="detail-img">
-          {big && !imgFailed ? (
-            <img src={big} alt={`${slot.name} card`} onError={() => setImgFailed(true)} />
+          {shown && !imgFailed ? (
+            <img src={shown} alt={`${slot.name} card`} onError={() => setImgFailed(true)} style={{ aspectRatio: '63 / 88', background: '#e3e6eb' }} />
           ) : (
             <div className="pocket missing" style={{ cursor: 'default' }}>
               <div className="placeholder"><span className="num">#{slot.localId}</span><span className="nm">{slot.name}</span></div>

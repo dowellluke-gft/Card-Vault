@@ -32,8 +32,14 @@ appear at the top under **My sets**, and the **My collection** panel shows your 
 - **Tap a card** to mark it owned (full color) or missing (greyed placeholder).
 - Tap the small **i** on any card for details: large image, every variant with its price, where the card
   comes from, links to find it on TCGplayer and eBay, condition per copy, and extras.
-- Turn pages with **Prev / Next**, the arrow keys, or by swiping on a phone. Choose **2×2, 3×3, 4×3 or 4×4**
+- It opens like a real binder: page 1 on the right with the inside cover on the left, then pages 2–3, 4–5…
+  Turn pages with **Prev / Next**, the arrow keys, or by swiping on a phone. Choose **2×2, 3×3, 4×3 or 4×4**
   pockets per page.
+- **Order: card by card** keeps each card's variants side by side; **by section** lays the binder out as the
+  main set, then all reverse holos, then special patterns (Poké Ball, Master Ball, Cosmos…), then promos.
+- **+ Add missing cards** fills gaps the card database has: pull promos (e.g. Black Star Promos) or cards from any
+  other set into this binder with their pictures and prices, or type in a card the database doesn't list
+  (with your own price). Added cards go at the back of the binder and are included in totals and backups.
 - **All cards / Cards I have / Cards I'm missing** filters the binder. In the missing view you can sort
   cheapest or most expensive first.
 - Search by name or number, and filter by rarity or variant.

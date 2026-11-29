@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { fetchSet, getCachedSet } from '../data/setData';
 import type { SetData, SetSummary } from '../data/types';
 import { recordSnapshot } from '../store/snapshots';
+import { migrateSlotKeys } from '../store/collection';
+import { refreshAddedCards } from './addedCards';
 
 /** In-memory copy of every set opened this session, shared across screens. */
 const memory = new Map<string, SetData>();
@@ -49,6 +51,7 @@ export function useSetData(summary: SetSummary | undefined): SetLoadState {
       try {
         const cached = await getCachedSet(summary.id);
         const d = cached ?? (await fetchSet(summary, (done, total, label) => alive && setProgress({ done, total, label })));
+        migrateSlotKeys(d.id, new Set(d.slots.map((x) => x.key)), d.setWideStamps);
         rememberSet(d);
         if (!cached) recordSnapshot(d); // first download counts as a price refresh
         if (alive) setData(d);
@@ -71,6 +74,8 @@ export function useSetData(summary: SetSummary | undefined): SetLoadState {
     setError(undefined);
     try {
       const d = await fetchSet(summary, (done, total, label) => setProgress({ done, total, label }));
+      setProgress({ done: 1, total: 1, label: 'Refreshing added cards…' });
+      await refreshAddedCards(d.id);
       rememberSet(d);
       recordSnapshot(d);
       setData(d);
@@ -118,6 +123,7 @@ export function useCachedSets(ids: string[]): Record<string, SetData> {
 /** Re-download one set's prices outside of a binder view (home-screen "Refresh all"). */
 export async function refreshSetPrices(summary: SetSummary): Promise<SetData> {
   const d = await fetchSet(summary);
+  await refreshAddedCards(d.id);
   rememberSet(d);
   recordSnapshot(d);
   return d;

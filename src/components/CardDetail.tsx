@@ -5,6 +5,8 @@ import { dateLabel, money } from '../lib/format';
 import { cardSource, findLinks } from '../lib/cardInfo';
 import { useCatalog } from '../lib/useCatalog';
 import { ownedCountFor } from '../store/stats';
+import { binderSlots } from '../store/binderSlots';
+import { removeAddedCard } from '../store/collection';
 import { Modal } from './Modal';
 import { CopiesEditor } from './CopiesEditor';
 import { ExternalIcon } from './Icons';
@@ -13,8 +15,8 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
   const [slot, setSlot] = useState(initial);
   const { catalog } = useCatalog();
   const seriesId = catalog?.sets.find((s) => s.id === setId)?.seriesId;
-  const siblings = data.slots.filter((s) => s.cardId === slot.cardId);
-  const links = findLinks(slot, data.name, data.official);
+  const siblings = binderSlots(data, sc).filter((s) => s.cardId === slot.cardId);
+  const links = slot.addedFrom || slot.custom ? findLinks(slot, slot.addedFrom ?? data.name) : findLinks(slot, data.name, data.official);
   const [imgFailed, setImgFailed] = useState(false);
   const big = slot.image?.replace('/low.webp', '/high.webp');
   // Show the small image straight away, then swap in the sharp one once it has downloaded.
@@ -72,7 +74,12 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
           </div>
 
           <h3 className="dh">Where it comes from</h3>
-          {cardSource(slot, data, seriesId).map((t, i) => (
+          {(slot.custom
+            ? ['You added this card by hand because it isn’t in the card database. The price shown is the one you entered.']
+            : slot.addedFrom
+              ? [`Added to this binder from ${slot.addedFrom}.`, ...cardSource(slot, { id: slot.cardId, name: slot.addedFrom, isPromoSet: /promo/i.test(slot.addedFrom) })]
+              : cardSource(slot, data, seriesId)
+          ).map((t, i) => (
             <p key={i} className="source">{t}</p>
           ))}
 
@@ -87,6 +94,21 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
 
           <h3 className="dh">Your copies — {slot.variantLabel}</h3>
           <CopiesEditor setId={setId} sc={sc} slot={slot} />
+          {(slot.addedFrom || slot.custom) && (
+            <div className="row" style={{ marginTop: 12 }}>
+              <button
+                className="btn small ghost danger"
+                onClick={() => {
+                  if (confirm(`Remove ${slot.name} from this binder? Its owned marks will be removed too.`)) {
+                    removeAddedCard(setId, slot.cardId);
+                    onClose();
+                  }
+                }}
+              >
+                Remove from this binder
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </Modal>

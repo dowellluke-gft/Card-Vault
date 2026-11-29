@@ -48,9 +48,15 @@ export interface Slot {
   tcgplayerProductId?: number;
   /** A promo version that belongs with this set (e.g. stamped promo), or any card in a promo set. */
   promo: boolean;
+  /** Master-set section: 0 main set, 1 reverse holos, 2 special patterns/foils, 3 promos. */
+  section?: 0 | 1 | 2 | 3;
   sort: number;
   illustrator?: string;
   category?: string;
+  /** Set this card was pulled in from (promos / other sets you added to this binder). */
+  addedFrom?: string;
+  /** A card you typed in yourself because it isn't in the card database. */
+  custom?: boolean;
 }
 
 export interface SetData {
@@ -70,5 +76,7 @@ export interface SetData {
   /** Cards whose details couldn't be downloaded last time (shown with basic info only). */
   incompleteCards?: number;
   incompleteIds?: string[];
+  /** Stamps printed on (nearly) every card of the set — part of the normal print, not a promo. */
+  setWideStamps?: string[];
   schema: number;
 }

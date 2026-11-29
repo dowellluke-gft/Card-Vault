@@ -101,8 +101,20 @@ export function numberSortParts(localId: string): [number, string, number] {
   return [prefix ? 1 : 0, (prefix + '|' + suffix).toLowerCase(), parseInt(num, 10)];
 }
 
-export function buildSlots(card: TdCard, inPromoSet: boolean): Slot[] {
-  const variants = reconcileVariants(card);
+/** Master-set section: 0 main set, 1 reverse holos, 2 special patterns/foils & jumbo, 3 promos. */
+function sectionOf(v: RawVariant, promo: boolean): 0 | 1 | 2 | 3 {
+  if (promo) return 3;
+  if (v.foil || (v.size && v.size !== 'standard')) return 2;
+  if (v.type === 'reverse') return 1;
+  return 0;
+}
+
+/**
+ * @param setWide stamps printed on (nearly) every card of the set — e.g. an anniversary stamp. These are part
+ * of the normal printing, so they're ignored rather than treated as promo stamps.
+ */
+export function buildSlots(card: TdCard, inPromoSet: boolean, setWide: Set<string> = new Set()): Slot[] {
+  const variants = reconcileVariants(card).map((v) => (v.stamp?.length ? { ...v, stamp: v.stamp.filter((x) => !setWide.has(x)) } : v));
   const cardPricing = card.pricing?.tcgplayer ?? undefined;
   const single = variants.length === 1;
   return variants.map((v) => {
@@ -122,6 +134,7 @@ export function buildSlots(card: TdCard, inPromoSet: boolean): Slot[] {
       updated = cardPricing.updated as string | undefined;
     }
     const key = variantKey(v);
+    const promo = inPromoSet || isPromoVariant(v) || /promo/i.test(card.rarity ?? '');
     return {
       key: `${card.id}|${key}`,
       cardId: card.id,
@@ -135,7 +148,8 @@ export function buildSlots(card: TdCard, inPromoSet: boolean): Slot[] {
       priceSource: picked ? 'tcgdex' : undefined,
       priceDate: picked ? updated : undefined,
       tcgplayerProductId: picked?.productId ?? v.thirdParty?.tcgplayer,
-      promo: inPromoSet || isPromoVariant(v) || /promo/i.test(card.rarity ?? ''),
+      promo,
+      section: inPromoSet ? sectionOf(v, false) : sectionOf(v, promo),
       sort: variantOrder(v),
       illustrator: card.illustrator,
       category: card.category,
@@ -143,12 +157,26 @@ export function buildSlots(card: TdCard, inPromoSet: boolean): Slot[] {
   });
 }
 
-/** Order: numbered cards (by number, then variant), then lettered subsets, then promo printings. */
-export function sortSlots(slots: Slot[], isPromoSet: boolean): Slot[] {
+/**
+ * Binder order.
+ * - card: numbered cards (each card's variants side by side), then lettered cards, then promos.
+ * - section: like many master-set binders — the whole main set, then all reverse holos, then special
+ *   patterns, then promos; each section in card-number order.
+ */
+export function sortSlots(slots: Slot[], isPromoSet: boolean, order: 'card' | 'section' = 'card'): Slot[] {
+  const sec = (s: Slot) => s.section ?? (s.promo ? 3 : 0);
   return [...slots].sort((a, b) => {
-    const pa = isPromoSet ? 0 : a.promo ? 1 : 0;
-    const pb = isPromoSet ? 0 : b.promo ? 1 : 0;
-    if (pa !== pb) return pa - pb;
+    if (order === 'section') {
+      const d = sec(a) - sec(b);
+      if (d) return d;
+    } else {
+      const pa = isPromoSet && !a.addedFrom && !a.custom ? 0 : a.promo ? 1 : 0;
+      const pb = isPromoSet && !b.addedFrom && !b.custom ? 0 : b.promo ? 1 : 0;
+      if (pa !== pb) return pa - pb;
+    }
+    // Cards you added by hand go last within their group.
+    const ca = a.custom ? 1 : 0, cb = b.custom ? 1 : 0;
+    if (ca !== cb) return ca - cb;
     const [ga, sa, na] = numberSortParts(a.localId);
     const [gb, sb, nb] = numberSortParts(b.localId);
     if (ga !== gb) return ga - gb;
@@ -158,4 +186,3 @@ export function sortSlots(slots: Slot[], isPromoSet: boolean): Slot[] {
     return a.sort - b.sort;
   });
 }
-

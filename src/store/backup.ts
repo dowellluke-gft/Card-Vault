@@ -25,7 +25,8 @@ const CSV_HEADER = ['Record', 'Set ID', 'Set name', 'Copy ID', 'Copy name', 'Car
 
 export function exportCsv(state: CollectionState, setNames: Record<string, string>, setData: Record<string, SetData>): string {
   const rows: (string | number | null)[][] = [CSV_HEADER];
-  const slotInfo = (setId: string, key: string) => setData[setId]?.slots.find((s) => s.key === key);
+  const slotInfo = (setId: string, key: string) =>
+    setData[setId]?.slots.find((s) => s.key === key) ?? state.sets[setId]?.added?.find((s) => s.key === key);
   for (const [setId, sc] of Object.entries(state.sets)) {
     const name = setNames[setId] ?? setId;
     for (const c of sc.copies) rows.push(['copy', setId, name, c.id, c.name, '', '', '', '', '', '', '', '', '', '']);
@@ -35,6 +36,9 @@ export function exportCsv(state: CollectionState, setNames: Record<string, strin
         const s = slotInfo(setId, key);
         rows.push(['card', setId, name, c.id, c.name, cardId, s?.localId ?? cardId.split('-').pop() ?? '', s?.name ?? '', variantKey, s?.variantLabel ?? '', entry.c ?? '', 1, '', '', '']);
       }
+    }
+    for (const a of sc.added ?? []) {
+      rows.push(['added', setId, name, '', '', a.cardId, a.localId, a.name, a.variantKey, a.variantLabel, '', '', '', a.price, a.custom ? `custom|${a.rarity}` : `from|${a.addedFrom ?? ''}|${a.rarity}`]);
     }
     for (const [key, qty] of Object.entries(sc.extras)) {
       const [cardId, variantKey] = key.split('|');
@@ -109,6 +113,28 @@ function fromCsv(text: string): CollectionState {
       const sc = state.sets[setId];
       const cond = get(r, 'Condition').toUpperCase() as Condition;
       sc.owned[c.id] = { ...(sc.owned[c.id] ?? {}), [key]: CONDITIONS.includes(cond) ? { c: cond } : {} };
+    } else if (kind === 'added') {
+      const cardId = get(r, 'Card ID');
+      if (!cardId) continue;
+      const [tag, a, b] = get(r, 'Note').split('|');
+      const price = Number(get(r, 'Amount'));
+      const variantKey = get(r, 'Variant key') || 'custom';
+      const sc = ensureSet(setId);
+      (sc.added ??= []).push({
+        key: `${cardId}|${variantKey}`,
+        cardId,
+        localId: get(r, 'Number'),
+        name: get(r, 'Card name'),
+        rarity: (tag === 'custom' ? a : b) || 'Unknown',
+        variantKey,
+        variantLabel: get(r, 'Variant') || 'Normal',
+        price: get(r, 'Amount') && Number.isFinite(price) ? price : null,
+        promo: true,
+        section: 3,
+        sort: 0,
+        custom: tag === 'custom' || undefined,
+        addedFrom: tag === 'from' ? a : undefined,
+      });
     } else if (kind === 'extra') {
       const qty = Math.round(Number(get(r, 'Quantity')));
       if (!get(r, 'Card ID') || !(qty > 0)) continue;
@@ -155,6 +181,10 @@ export function mergeCollections(current: CollectionState, incoming: CollectionS
       cur.owned[target.id] = { ...(inc.owned[c.id] ?? {}), ...(cur.owned[target.id] ?? {}) };
     }
     for (const [k, q] of Object.entries(inc.extras)) cur.extras[k] = Math.max(cur.extras[k] ?? 0, q);
+    if (inc.added?.length) {
+      const have = new Set((cur.added ?? []).map((s) => s.key));
+      cur.added = [...(cur.added ?? []), ...inc.added.filter((s) => !have.has(s.key))];
+    }
     if (!cur.copies.length) cur.copies.push({ id: 'c1', name: 'Copy 1' });
     cur.updatedAt = Date.now();
   }
@@ -168,3 +198,4 @@ export function mergeCollections(current: CollectionState, incoming: CollectionS
   out.snapshots = [...snaps.values()].sort((a, b) => a.at - b.at);
   return out;
 }
+

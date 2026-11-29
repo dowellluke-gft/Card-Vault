@@ -1,6 +1,7 @@
 // All the numbers: completion, value owned, cost to complete — for one copy or all copies.
 import type { SetData, Slot } from '../data/types';
 import type { Expense, SetCollection } from './types';
+import { binderSlots } from './binderSlots';
 
 export const ALL = 'all';
 export type CopyView = string; // a copy id, or ALL
@@ -36,7 +37,8 @@ export function computeStats(data: SetData, sc: SetCollection, view: CopyView): 
   let extrasCount = 0;
   let extrasValue = 0;
   const perCopyOwned = new Map(sc.copies.map((c) => [c.id, 0]));
-  for (const slot of data.slots) {
+  const slots = binderSlots(data, sc);
+  for (const slot of slots) {
     const price = slot.price ?? 0;
     if (slot.price == null) unpriced++;
     let have = 0;
@@ -52,7 +54,7 @@ export function computeStats(data: SetData, sc: SetCollection, view: CopyView): 
       extrasValue += ex * price;
     }
   }
-  const totalCount = data.slots.length * k;
+  const totalCount = slots.length * k;
   // Spare cards are part of what you hold, so they count in the "All copies" value.
   if (view === ALL) valueOwned += extrasValue;
   return {
@@ -67,7 +69,7 @@ export function computeStats(data: SetData, sc: SetCollection, view: CopyView): 
     extrasValue,
     perCopy: sc.copies.map((c) => {
       const owned = perCopyOwned.get(c.id) ?? 0;
-      return { id: c.id, name: c.name, owned, total: data.slots.length, pct: data.slots.length ? owned / data.slots.length : 0 };
+      return { id: c.id, name: c.name, owned, total: slots.length, pct: slots.length ? owned / slots.length : 0 };
     }),
   };
 }

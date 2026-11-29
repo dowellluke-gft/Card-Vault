@@ -6,7 +6,7 @@ import { buildSlots, sortSlots } from './buildSlots';
 import { logoImage, td } from './tcgdex';
 import type { SetData, SetSummary, Slot } from './types';
 
-export const SET_SCHEMA = 3;
+export const SET_SCHEMA = 4;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -45,7 +45,8 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
     (d, t) => onProgress?.(d, t, `Loading cards ${d} of ${t}…`),
   );
   const isPromoSet = summary.isPromoSet;
-  let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet) : reused.get(briefs[i].id) ?? []));
+  const setWide = setWideStamps(cards.filter((c): c is NonNullable<typeof c> => !!c));
+  let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet, setWide) : reused.get(briefs[i].id) ?? []));
   onProgress?.(briefs.length, briefs.length, 'Filling in missing prices…');
   await fillMissingPrices(set.id, set.name, slots);
   slots = sortSlots(slots, isPromoSet);
@@ -65,6 +66,7 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
     pricesUpdatedAt: dates.sort().at(-1),
     incompleteCards: failedIds.length || undefined,
     incompleteIds: failedIds.length ? failedIds : undefined,
+    setWideStamps: setWide.size ? [...setWide] : undefined,
     schema: SET_SCHEMA,
   };
   await cacheSet(key(set.id), data);
@@ -74,4 +76,16 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
 /** Load from cache, else download. */
 export async function loadSet(summary: Pick<SetSummary, 'id' | 'name' | 'isPromoSet'>, onProgress?: Progress) {
   return (await getCachedSet(summary.id)) ?? fetchSet(summary, onProgress);
+}
+
+/** A stamp on at least half the cards of a set is part of its normal printing (e.g. an anniversary stamp). */
+function setWideStamps(cards: { variants_detailed?: { stamp?: string[] }[] }[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const c of cards) {
+    const stamps = new Set((c.variants_detailed ?? []).flatMap((v) => v.stamp ?? []));
+    for (const st of stamps) counts.set(st, (counts.get(st) ?? 0) + 1);
+  }
+  const out = new Set<string>();
+  for (const [st, n] of counts) if (!st.startsWith('1st-edition') && cards.length >= 10 && n >= cards.length * 0.5) out.add(st);
+  return out;
 }

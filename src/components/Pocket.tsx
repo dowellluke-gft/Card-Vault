@@ -26,7 +26,7 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
 
   return (
     <div
-      className={`pocket ${state}`}
+      className={`pocket ${state}${slot.custom ? ' custom' : ''}${!slot.image || imgFailed ? ' noimg' : ''}`}
       role="button"
       tabIndex={0}
       aria-label={`${title}. ${mode.kind === 'single' ? (mode.owned ? 'Owned' : 'Missing') : `${mode.have} of ${mode.total} copies`}`}
@@ -64,6 +64,7 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
           ) : (
             <span className="badge-need">Needs {need}</span>
           ))}
+        {mode.kind === 'single' && mode.owned && (!slot.image || imgFailed) && <span className="badge-done">✓ Have</span>}
         {mode.kind === 'single' && mode.owned && mode.condition && <span className="cond">{mode.condition}</span>}
         {extras > 0 && <span className="cond" title={`${extras} extra (spare) ${extras === 1 ? 'copy' : 'copies'}`}>+{extras} extra</span>}
         <button

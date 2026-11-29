@@ -38,30 +38,44 @@ interface Props {
   /** When this changes, jump back to the first page. */
   resetKey: string;
   renderPocket: (slot: Slot) => ReactNode;
+  /** Shown on the inside front cover, opposite page 1. */
+  cover?: ReactNode;
 }
 
-export function BinderSpread({ slots, layout, resetKey, renderPocket }: Props) {
+/**
+ * Like a real binder: open it and page 1 lies on the right with the inside cover on the left;
+ * after that, pages face each other 2–3, 4–5, … On a phone, one page at a time.
+ */
+export function BinderSpread({ slots, layout, resetKey, renderPocket, cover }: Props) {
   const { cols, rows } = DIMS[layout];
   const perPage = cols * rows;
   const narrow = useNarrow();
   const vh = useViewportHeight();
-  const pagesPerView = narrow ? 1 : 2;
+  const two = !narrow;
   const pageCount = Math.max(1, Math.ceil(slots.length / perPage));
-  const viewCount = Math.ceil(pageCount / pagesPerView);
+  const viewCount = two ? 1 + Math.ceil((pageCount - 1) / 2) : pageCount;
+  const pageToView = (p: number) => (two ? (p === 0 ? 0 : Math.floor((p + 1) / 2)) : p);
+  const firstPageOf = (v: number) => (two ? (v === 0 ? 0 : 2 * v - 1) : v);
+  /** Pages shown in a view; -1 is the inside cover. */
+  const pagesOf = (v: number) => (two ? (v === 0 ? [-1, 0] : [2 * v - 1, 2 * v]) : [v]);
+
   const [view, setView] = useState(0);
   const [dir, setDir] = useState<'l' | 'r' | ''>('');
   // Changing filters starts at page 1; changing layout keeps you near the same card.
-  const perView = perPage * pagesPerView;
-  const prev = useRef({ perView, view: 0, resetKey });
+  const prev = useRef({ perPage, two, view: 0, resetKey });
   let current = view;
   if (prev.current.resetKey !== resetKey) current = 0;
-  else if (prev.current.perView !== perView) current = Math.floor((prev.current.view * prev.current.perView) / perView);
+  else if (prev.current.perPage !== perPage || prev.current.two !== two) {
+    const was = prev.current;
+    const firstSlot = (was.two ? (was.view === 0 ? 0 : 2 * was.view - 1) : was.view) * was.perPage;
+    current = pageToView(Math.floor(firstSlot / perPage));
+  }
   if (current !== view) {
-    prev.current = { perView, view: current, resetKey };
+    prev.current = { perPage, two, view: current, resetKey };
     setView(current);
   }
   const clamped = Math.max(0, Math.min(current, viewCount - 1));
-  prev.current = { perView, view: clamped, resetKey };
+  prev.current = { perPage, two, view: clamped, resetKey };
 
   const go = (d: number) => {
     const next = Math.max(0, Math.min(viewCount - 1, clamped + d));
@@ -86,14 +100,18 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket }: Props) {
   // Swipe to turn pages on touch screens.
   const touch = useRef<{ x: number; y: number } | null>(null);
 
-  const pages = Array.from({ length: pagesPerView }, (_, i) => clamped * pagesPerView + i);
+  const pages = pagesOf(clamped);
+  const label = (v: number) => {
+    const ps = pagesOf(v).filter((p) => p >= 0 && p < pageCount).map((p) => p + 1);
+    return ps.length > 1 ? `Pages ${ps[0]}–${ps[1]}` : `Page ${ps[0] ?? firstPageOf(v) + 1}`;
+  };
 
   // Size the binder so a full spread fits on screen without scrolling.
   // Fit one spread (plus the pager) in the window; the toolbar scrolls away above it.
   const pocketH = Math.max(110, (vh - (narrow ? 150 : 170)) / rows - 8);
   const pocketW = (pocketH * 63) / 88;
   const pageW = cols * pocketW + (cols - 1) * 8 + 24;
-  const maxWidth = narrow ? undefined : Math.max(560, pagesPerView * pageW + 26 + 36);
+  const maxWidth = narrow ? undefined : Math.max(560, 2 * pageW + 26 + 36);
 
   return (
     <div
@@ -108,24 +126,34 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket }: Props) {
         touch.current = null;
       }}
     >
-      <div key={`${clamped}-${layout}`} className={`spread ${pagesPerView === 1 ? 'single' : ''} ${dir === 'r' ? 'page-turn-r' : dir === 'l' ? 'page-turn-l' : ''}`}>
+      <div key={`${clamped}-${layout}`} className={`spread ${two ? '' : 'single'} ${dir === 'r' ? 'page-turn-r' : dir === 'l' ? 'page-turn-l' : ''}`}>
         {pages.map((p, i) => {
-          const items = slots.slice(p * perPage, p * perPage + perPage);
-          const blank = p >= pageCount;
-          const page = (
-            <div key={p} className={`page ${i === 0 && pagesPerView === 2 ? 'page-left' : 'page-right'} ${blank ? 'blank' : ''}`}>
-              <div className="page-grid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
-                {items.map((s) => (
-                  <div key={s.key}>{renderPocket(s)}</div>
-                ))}
-                {Array.from({ length: perPage - items.length }, (_, k) => (
-                  <div key={`e${k}`} className="pocket empty" aria-hidden />
-                ))}
+          const side = two && i === 0 ? 'page-left' : 'page-right';
+          let page: ReactNode;
+          if (p === -1) {
+            page = (
+              <div key="cover" className={`page inside-cover ${side}`} aria-label="Inside cover">
+                {cover}
               </div>
-              <div className="page-num">{blank ? '' : `Page ${p + 1}`}</div>
-            </div>
-          );
-          return i === 1 ? [<div key="spine" className="spine" />, page] : page;
+            );
+          } else {
+            const items = slots.slice(p * perPage, p * perPage + perPage);
+            const blank = p >= pageCount;
+            page = (
+              <div key={p} className={`page ${side} ${blank ? 'blank' : ''}`}>
+                <div className="page-grid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
+                  {items.map((s) => (
+                    <div key={s.key}>{renderPocket(s)}</div>
+                  ))}
+                  {Array.from({ length: perPage - items.length }, (_, k) => (
+                    <div key={`e${k}`} className="pocket empty" aria-hidden />
+                  ))}
+                </div>
+                <div className="page-num">{blank ? 'Empty page' : `Page ${p + 1}`}</div>
+              </div>
+            );
+          }
+          return two && i === 1 ? [<div key="spine" className="spine" />, page] : page;
         })}
       </div>
       <div className="pager">
@@ -133,10 +161,7 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket }: Props) {
           <ChevronLeft /> Prev
         </button>
         <span>
-          {pagesPerView === 2
-            ? `Pages ${pages[0] + 1}–${Math.min(pages[1] + 1, pageCount)}`
-            : `Page ${pages[0] + 1}`}{' '}
-          of {pageCount}
+          {label(clamped)} of {pageCount}
         </span>
         <select
           className="select"
@@ -149,7 +174,7 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket }: Props) {
         >
           {Array.from({ length: viewCount }, (_, v) => (
             <option key={v} value={v}>
-              {pagesPerView === 2 ? `Pages ${v * 2 + 1}–${Math.min(v * 2 + 2, pageCount)}` : `Page ${v + 1}`}
+              {label(v)}
             </option>
           ))}
         </select>

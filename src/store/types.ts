@@ -1,3 +1,5 @@
+import type { Slot } from '../data/types';
+
 // Your collection — everything you enter. Stored on this device and exported/imported as a backup.
 
 export type Condition = 'NM' | 'LP' | 'MP' | 'HP';
@@ -29,6 +31,8 @@ export interface SetCollection {
   owned: Record<string, Record<string, OwnedEntry>>;
   /** slotKey -> number of spare cards beyond your copies. */
   extras: Record<string, number>;
+  /** Cards you added to this binder: promos from other sets, or cards typed in by hand. */
+  added?: Slot[];
   updatedAt: number;
 }
 
@@ -53,8 +57,12 @@ export interface Snapshot {
   totalCount: number;
 }
 
+export type BinderOrder = 'card' | 'section';
+
 export interface Settings {
   layout: Layout;
+  /** card = each card's variants side by side; section = main set, then reverse holos, patterns, promos. */
+  order: BinderOrder;
 }
 
 export interface CollectionState {
@@ -71,6 +79,6 @@ export const emptyCollection = (): CollectionState => ({
   sets: {},
   expenses: [],
   snapshots: [],
-  settings: { layout: '3x3' },
+  settings: { layout: '3x3', order: 'card' },
   updatedAt: Date.now(),
 });

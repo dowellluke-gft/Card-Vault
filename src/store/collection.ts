@@ -1,6 +1,7 @@
 // The collection store: one source of truth, saved automatically after every change.
 import { useSyncExternalStore } from 'react';
 import { LocalStorageAdapter, type PersistenceAdapter } from './persistence';
+import type { Slot } from '../data/types';
 import {
   emptyCollection,
   MAX_COPIES,
@@ -9,6 +10,7 @@ import {
   type CopyInfo,
   type Expense,
   type Layout,
+  type BinderOrder,
   type SetCollection,
   type Snapshot,
 } from './types';
@@ -232,6 +234,10 @@ export function setLayout(layout: Layout) {
   update((s) => ({ ...s, settings: { ...s.settings, layout } }));
 }
 
+export function setBinderOrder(order: BinderOrder) {
+  update((s) => ({ ...s, settings: { ...s.settings, order } }));
+}
+
 export function replaceCollection(next: CollectionState) {
   update(() => next);
   return flush();
@@ -241,4 +247,73 @@ export function startedSetIds(s: CollectionState): string[] {
   return Object.entries(s.sets)
     .filter(([, sc]) => Object.values(sc.owned).some((m) => Object.keys(m).length > 0))
     .map(([id]) => id);
+}
+
+// ---------- Cards you add to a binder (promos from other sets, hand-entered cards) ----------
+
+export function addCardsToSet(setId: string, slots: Slot[]) {
+  updateSet(setId, (sc) => {
+    const keys = new Set(slots.map((s) => s.key));
+    return { ...sc, added: [...(sc.added ?? []).filter((s) => !keys.has(s.key)), ...slots] };
+  });
+}
+
+/** Removes every variant of an added card, and its owned marks / extras. */
+export function removeAddedCard(setId: string, cardId: string) {
+  updateSet(setId, (sc) => {
+    const gone = new Set((sc.added ?? []).filter((s) => s.cardId === cardId).map((s) => s.key));
+    const owned = Object.fromEntries(
+      Object.entries(sc.owned).map(([cid, m]) => [cid, Object.fromEntries(Object.entries(m).filter(([k]) => !gone.has(k)))]),
+    );
+    const extras = Object.fromEntries(Object.entries(sc.extras).filter(([k]) => !gone.has(k)));
+    return { ...sc, added: (sc.added ?? []).filter((s) => s.cardId !== cardId), owned, extras };
+  });
+}
+
+/** Refreshed details/prices for added cards (same keys are replaced in place). */
+export function updateAddedSlots(setId: string, fresh: Slot[]) {
+  if (!fresh.length) return;
+  updateSet(setId, (sc) => {
+    const byKey = new Map(fresh.map((s) => [s.key, s]));
+    const freshCards = new Set(fresh.map((s) => s.cardId));
+    const kept = (sc.added ?? []).filter((s) => !freshCards.has(s.cardId) || byKey.has(s.key));
+    const merged = kept.map((s) => byKey.get(s.key) ?? s);
+    for (const f of fresh) if (!merged.some((m) => m.key === f.key)) merged.push(f);
+    return { ...sc, added: merged };
+  });
+}
+
+/**
+ * When card data improves (e.g. a set-wide stamp is no longer treated as a separate printing), move your
+ * marks from old slot keys onto the matching new ones so nothing you entered is lost.
+ */
+export function migrateSlotKeys(setId: string, validKeys: Set<string>, setWideStamps: string[] = []) {
+  const sc = state.sets[setId];
+  if (!sc || !setWideStamps.length) return;
+  const fix = (key: string) => {
+    if (validKeys.has(key)) return key;
+    const [card, variant] = key.split('|');
+    const stripped = `${card}|${variant.split('.').filter((p) => !setWideStamps.includes(p)).join('.')}`;
+    return validKeys.has(stripped) ? stripped : key;
+  };
+  let changed = false;
+  const owned = Object.fromEntries(
+    Object.entries(sc.owned).map(([cid, m]) => [
+      cid,
+      Object.fromEntries(
+        Object.entries(m).map(([k, v]) => {
+          const nk = fix(k);
+          if (nk !== k) changed = true;
+          return [nk, v];
+        }),
+      ),
+    ]),
+  );
+  const extras: Record<string, number> = {};
+  for (const [k, v] of Object.entries(sc.extras)) {
+    const nk = fix(k);
+    if (nk !== k) changed = true;
+    extras[nk] = (extras[nk] ?? 0) + v;
+  }
+  if (changed) updateSet(setId, (cur) => ({ ...cur, owned, extras }));
 }

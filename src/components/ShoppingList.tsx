@@ -7,6 +7,7 @@ import { findLinks } from '../lib/cardInfo';
 import { download, toCsv } from '../lib/csv';
 import { setCollectionOf, startedSetIds, useCollection } from '../store/collection';
 import { copiesNeeding } from '../store/stats';
+import { binderSlots } from '../store/binderSlots';
 import type { Slot } from '../data/types';
 import { ExternalIcon } from './Icons';
 
@@ -39,7 +40,7 @@ export function ShoppingList() {
       const d = cached[id];
       if (!d) continue;
       const sc = setCollectionOf(collection, id);
-      for (const slot of d.slots) {
+      for (const slot of binderSlots(d, sc)) {
         const need = copiesNeeding(sc, slot);
         if (!need.length) continue;
         out.push({ setId: id, setName: d.name, slot, qty: need.length, copies: need.map((c) => c.name), links: findLinks(slot, d.name, d.official) });

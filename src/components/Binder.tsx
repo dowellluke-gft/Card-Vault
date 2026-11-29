@@ -3,8 +3,10 @@ import { useCatalog } from '../lib/useCatalog';
 import { useSetData } from '../lib/useSetData';
 import { href } from '../lib/router';
 import { year } from '../lib/format';
-import { applyExtraToCopy, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
-import { LAYOUTS, type Layout } from '../store/types';
+import { applyExtraToCopy, setBinderOrder, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
+import { LAYOUTS, type BinderOrder, type Layout } from '../store/types';
+import { binderSlots } from '../store/binderSlots';
+import { AddCardsModal } from './AddCardsModal';
 import { ALL, ownedCountFor, type CopyView } from '../store/stats';
 import type { Slot } from '../data/types';
 import { BackIcon, SearchIcon } from './Icons';
@@ -70,15 +72,18 @@ export function Binder({ setId }: { setId: string }) {
     if (viewRaw !== view) setView(view);
   }, [viewRaw, view, setView]);
 
-  const rarities = useMemo(() => [...new Set(data?.slots.map((s) => s.rarity) ?? [])].sort(), [data]);
-  const variants = useMemo(() => [...new Set(data?.slots.map((s) => s.variantLabel) ?? [])].sort(), [data]);
+  const order = collection.settings.order ?? 'card';
+  const all = useMemo(() => (data ? binderSlots(data, sc, order) : []), [data, sc, order]);
+  const rarities = useMemo(() => [...new Set(all.map((s) => s.rarity))].sort(), [all]);
+  const variants = useMemo(() => [...new Set(all.map((s) => s.variantLabel))].sort(), [all]);
+  const [adding, setAdding] = useState(false);
 
   const filtered = useMemo(() => {
     if (!data) return [];
     const needle = q.trim().toLowerCase().replace(/^#/, '');
     const total = view === ALL ? sc.copies.length : 1;
     const haveOf = (s: Slot) => (view === ALL ? ownedCountFor(sc, s.key) : sc.owned[view]?.[s.key] ? 1 : 0);
-    const out = data.slots.filter((s) => {
+    const out = all.filter((s) => {
       if (rarity && s.rarity !== rarity) return false;
       if (variant && s.variantLabel !== variant) return false;
       if (show === 'have' && haveOf(s) === 0) return false;
@@ -100,16 +105,16 @@ export function Binder({ setId }: { setId: string }) {
       });
     }
     return out;
-  }, [data, q, rarity, variant, show, sort, view, sc]);
+  }, [data, all, q, rarity, variant, show, sort, view, sc]);
 
   // Extras that could fill a gap in another copy.
   const extraSuggestions = useMemo(() => {
     if (!data) return [];
-    return data.slots
+    return all
       .filter((s) => (sc.extras[s.key] ?? 0) > 0)
       .map((s) => ({ slot: s, missing: sc.copies.filter((c) => !sc.owned[c.id]?.[s.key]) }))
       .filter((x) => x.missing.length > 0);
-  }, [data, sc]);
+  }, [data, all, sc]);
 
   const onClick = useCallback(
     (slot: Slot) => {
@@ -135,7 +140,8 @@ export function Binder({ setId }: { setId: string }) {
           <span className="muted small">
             {summary.seriesName}
             {data?.releaseDate || summary.releaseDate ? ` · ${year(data?.releaseDate ?? summary.releaseDate)}` : ''}
-            {data ? ` · ${data.total} cards · ${data.slots.length} slots incl. all variants` : ''}
+            {data ? ` · ${data.total} cards · ${all.length} slots incl. all variants` : ''}
+            {sc.added?.length ? ` (${new Set(sc.added.map((a) => a.cardId)).size} added by you)` : ''}
           </span>
         </div>
         <div className="spacer" />
@@ -189,6 +195,13 @@ export function Binder({ setId }: { setId: string }) {
               {variants.map((v) => <option key={v}>{v}</option>)}
             </select>
             <div className="spacer" />
+            <button className="btn small" onClick={() => setAdding(true)} title="Add promos from other sets, or cards that aren't in the database">
+              + Add missing cards
+            </button>
+            <select className="select" value={order} onChange={(e) => setBinderOrder(e.target.value as BinderOrder)} aria-label="Binder order">
+              <option value="card">Order: card by card</option>
+              <option value="section">Order: by section</option>
+            </select>
             <div className="seg" role="group" aria-label="Pocket layout">
               {LAYOUTS.map((l) => (
                 <button key={l} className={layout === l ? 'on' : ''} onClick={() => setLayout(l as Layout)} title={`${l.replace('x', '×')} pockets per page`}>
@@ -200,7 +213,7 @@ export function Binder({ setId }: { setId: string }) {
 
           <div className="row small muted" style={{ margin: '0 2px 10px' }}>
             <span>
-              {currentCopyName} · showing {filtered.length} of {data.slots.length} slots ·{' '}
+              {currentCopyName} · showing {filtered.length} of {all.length} slots ·{' '}
               {view === ALL ? 'Tap a card to mark which copies have it' : 'Tap a card to mark it owned / missing'} · ⓘ for details
             </span>
             {extraSuggestions.length > 0 && (
@@ -214,7 +227,15 @@ export function Binder({ setId }: { setId: string }) {
             <BinderSpread
               slots={filtered}
               layout={layout}
-              resetKey={`${q}|${rarity}|${variant}|${show}|${sort}|${view}`}
+              resetKey={`${q}|${rarity}|${variant}|${show}|${sort}|${view}|${order}`}
+              cover={
+                <div className="cover-inner">
+                  {summary.logo && <SetLogo src={summary.logo} name={summary.name} />}
+                  <div className="cover-title">{summary.name}</div>
+                  <div className="cover-sub">{currentCopyName}</div>
+                  <div className="cover-sub">{order === 'section' ? 'Main set → reverse holos → patterns → promos' : 'Card by card, promos at the back'}</div>
+                </div>
+              }
               renderPocket={(s) => (
                 <Pocket
                   slot={s}
@@ -239,6 +260,7 @@ export function Binder({ setId }: { setId: string }) {
         </>
       )}
 
+      {adding && <AddCardsModal setId={setId} setName={summary.name} seriesId={summary.seriesId} sc={sc} ownNames={new Set(data?.slots.map((s) => s.name) ?? [])} onClose={() => setAdding(false)} />}
       {manage && <ManageCopies setId={setId} sc={sc} onClose={() => setManage(false)} />}
       {panelSlot && (
         <Modal title={`#${panelSlot.localId} ${panelSlot.name}`} onClose={() => setPanelSlot(null)}>

@@ -48,6 +48,7 @@ export function normalize(raw: unknown): CollectionState {
       copies: s.copies.filter((c) => c && c.id).map((c) => ({ id: String(c.id), name: String(c.name ?? 'Copy') })),
       owned: s.owned ?? {},
       extras: s.extras ?? {},
+      added: Array.isArray(s.added) ? s.added.filter((x) => x && typeof x.key === 'string') : undefined,
       updatedAt: s.updatedAt ?? Date.now(),
     };
   }

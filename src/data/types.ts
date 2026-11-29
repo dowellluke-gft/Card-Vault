@@ -57,6 +57,8 @@ export interface Slot {
   addedFrom?: string;
   /** A card you typed in yourself because it isn't in the card database. */
   custom?: boolean;
+  /** Subset this card belongs to (e.g. Classic Collection, Trainer Gallery), shown after the main numbered cards. */
+  subset?: string;
 }
 
 export interface SetData {
@@ -68,6 +70,8 @@ export interface SetData {
   total: number;
   official: number;
   isPromoSet: boolean;
+  /** Subsets merged into this binder. */
+  subsets?: { name: string; count: number }[];
   slots: Slot[];
   cardsFetchedAt: number;
   pricesFetchedAt: number;

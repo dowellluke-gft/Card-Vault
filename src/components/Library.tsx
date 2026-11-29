@@ -6,6 +6,7 @@ import { money, pct, year } from '../lib/format';
 import { setCollectionOf, startedSetIds, useCollection } from '../store/collection';
 import { ALL, computeStats } from '../store/stats';
 import type { SetSummary } from '../data/types';
+import { SUBSETS, SUBSET_PARENT } from '../data/subsets';
 import { SearchIcon } from './Icons';
 import { SetLogo } from './SetLogo';
 import { HomeSummary } from './HomeSummary';
@@ -15,6 +16,8 @@ export function Library() {
   const collection = useCollection();
   const [q, setQ] = useState('');
   const started = startedSetIds(collection);
+  const startedKey = started.join(',');
+  const startedIds = useMemo(() => new Set(startedKey.split(',')), [startedKey]);
   const cached = useCachedSets(started);
 
   const groups = useMemo(() => {
@@ -25,9 +28,16 @@ export function Library() {
     // Newest era first; the catch-all "Miscellaneous" goes last.
     const series = [...catalog.series].sort((a, b) => (a.id === 'misc' ? 1 : b.id === 'misc' ? -1 : b.order - a.order));
     return series
-      .map((se) => ({ series: se, sets: catalog.sets.filter((s) => s.seriesId === se.id && match(s)).sort((a, b) => b.order - a.order) }))
+      .map((se) => ({
+        series: se,
+        // Subsets (Classic Collection, Trainer Gallery…) live inside their main set's binder, so hide their own tile
+        // unless you already started tracking it separately.
+        sets: catalog.sets
+          .filter((s) => s.seriesId === se.id && match(s) && (!SUBSET_PARENT[s.id] || startedIds.has(s.id)))
+          .sort((a, b) => b.order - a.order),
+      }))
       .filter((g) => g.sets.length);
-  }, [catalog, q]);
+  }, [catalog, q, startedIds]);
 
   const mySets = useMemo(() => {
     if (!catalog) return [];
@@ -117,7 +127,8 @@ export function Library() {
                 <div className="set-name">{s.name}</div>
                 <div className="set-meta">
                   {s.releaseDate && <span>{year(s.releaseDate)}</span>}
-                  <span>{s.total} cards</span>
+                  <span>{s.total + (SUBSETS[s.id] ?? []).reduce((a, sub) => a + (catalog.sets.find((x) => x.id === sub.id)?.total ?? 0), 0)} cards</span>
+                  {(SUBSETS[s.id] ?? []).map((sub) => <span key={sub.id} className="pill">+ {sub.name}</span>)}
                   {s.isPromoSet && <span className="pill accent">Promos</span>}
                 </div>
               </a>

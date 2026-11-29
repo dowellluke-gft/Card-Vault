@@ -9,6 +9,7 @@ const PTCG = 'https://api.pokemontcg.io/v2';
 interface PtSet { id: string; name: string; total: number; releaseDate: string }
 interface PtCard {
   number: string;
+  name?: string;
   tcgplayer?: { updatedAt?: string; prices?: Record<string, { market?: number | null; mid?: number | null }> };
 }
 
@@ -56,7 +57,7 @@ function ptKeyFor(slot: Slot): string[] {
 
 /** Fills `price` on slots that have none. Mutates and returns how many were filled. */
 export async function fillMissingPrices(tdSetId: string, setName: string, slots: Slot[]): Promise<number> {
-  const missing = slots.filter((s) => s.price == null && ptKeyFor(s).length);
+  const missing = slots.filter((s) => s.price == null && (ptKeyFor(s).length || slots.filter((x) => x.cardId === s.cardId).length === 1));
   if (!missing.length) return 0;
   try {
     const ptId = await findPtSet(tdSetId, setName);
@@ -64,19 +65,32 @@ export async function fillMissingPrices(tdSetId: string, setName: string, slots:
     const cards: PtCard[] = [];
     for (let page = 1; page <= 4; page++) {
       const res = await fetchJson<{ data: PtCard[]; totalCount: number }>(
-        `${PTCG}/cards?q=set.id:${ptId}&pageSize=250&page=${page}&select=number,tcgplayer`,
+        `${PTCG}/cards?q=set.id:${ptId}&pageSize=250&page=${page}&select=number,name,tcgplayer`,
         { retries: 4, timeoutMs: 20000 },
       );
       cards.push(...res.data);
       if (cards.length >= res.totalCount || !res.data.length) break;
     }
-    const byNum = new Map(cards.map((c) => [c.number.replace(/^0+(?=\d)/, '').toLowerCase(), c]));
+    const numKey = (n: string) => n.replace(/^[A-Za-z]*?0*(?=\d)/, (m) => m.replace(/0+$/, '')).toLowerCase();
+    const byNum = new Map(cards.map((c) => [numKey(c.number), c]));
+    // Some subsets are numbered differently in the two sources (e.g. CC001 vs 4), so fall back to a unique name match.
+    const byName = new Map<string, PtCard | null>();
+    for (const c of cards) {
+      const n = (c.name ?? '').toLowerCase();
+      byName.set(n, byName.has(n) ? null : c);
+    }
+    const slotsPerCard = new Map<string, number>();
+    for (const s of slots) slotsPerCard.set(s.cardId, (slotsPerCard.get(s.cardId) ?? 0) + 1);
     let filled = 0;
     for (const s of missing) {
-      const c = byNum.get(s.localId.replace(/^0+(?=\d)/, '').toLowerCase());
+      const c = byNum.get(numKey(s.localId)) ?? byName.get(s.name.toLowerCase()) ?? undefined;
       const prices = c?.tcgplayer?.prices;
       if (!prices) continue;
-      for (const k of ptKeyFor(s)) {
+      const keys = ptKeyFor(s);
+      // A card with a single printing on both sides is the same card even if the labels differ (Normal vs Holofoil).
+      const priceKeys = Object.keys(prices);
+      if (slotsPerCard.get(s.cardId) === 1 && priceKeys.length === 1) keys.push(priceKeys[0]);
+      for (const k of keys) {
         const p = prices[k];
         const val = p?.market ?? p?.mid;
         if (typeof val === 'number' && val > 0) {

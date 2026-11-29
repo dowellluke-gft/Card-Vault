@@ -140,7 +140,7 @@ export function Binder({ setId }: { setId: string }) {
           <span className="muted small">
             {summary.seriesName}
             {data?.releaseDate || summary.releaseDate ? ` · ${year(data?.releaseDate ?? summary.releaseDate)}` : ''}
-            {data ? ` · ${data.total} cards · ${all.length} slots incl. all variants` : ''}
+            {data ? ` · ${data.total} cards${data.subsets?.length ? ` (incl. ${data.subsets.map((x) => `${x.count} ${x.name}`).join(', ')})` : ''} · ${all.length} slots incl. all variants` : ''}
             {sc.added?.length ? ` (${new Set(sc.added.map((a) => a.cardId)).size} added by you)` : ''}
           </span>
         </div>

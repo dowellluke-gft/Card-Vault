@@ -138,7 +138,7 @@ export function buildSlots(card: TdCard, inPromoSet: boolean, setWide: Set<strin
     return {
       key: `${card.id}|${key}`,
       cardId: card.id,
-      localId: card.localId,
+      localId: safeDecode(card.localId),
       name: card.name,
       rarity: card.rarity ?? 'Unknown',
       variantKey: key,
@@ -166,14 +166,18 @@ export function buildSlots(card: TdCard, inPromoSet: boolean, setWide: Set<strin
 export function sortSlots(slots: Slot[], isPromoSet: boolean, order: 'card' | 'section' = 'card'): Slot[] {
   const sec = (s: Slot) => s.section ?? (s.promo ? 3 : 0);
   return [...slots].sort((a, b) => {
+    // Main set first, then its subsets (Classic Collection, Trainer Gallery…), then promos.
+    const rank = (s: Slot) => (isPromoSet && !s.addedFrom && !s.custom ? 0 : s.promo ? 2 : s.subset ? 1 : 0);
     if (order === 'section') {
       const d = sec(a) - sec(b);
       if (d) return d;
+      const r = (a.subset ? 1 : 0) - (b.subset ? 1 : 0);
+      if (r) return r;
     } else {
-      const pa = isPromoSet && !a.addedFrom && !a.custom ? 0 : a.promo ? 1 : 0;
-      const pb = isPromoSet && !b.addedFrom && !b.custom ? 0 : b.promo ? 1 : 0;
-      if (pa !== pb) return pa - pb;
+      const d = rank(a) - rank(b);
+      if (d) return d;
     }
+    if (a.subset !== b.subset) return (a.subset ?? '') < (b.subset ?? '') ? -1 : 1;
     // Cards you added by hand go last within their group.
     const ca = a.custom ? 1 : 0, cb = b.custom ? 1 : 0;
     if (ca !== cb) return ca - cb;
@@ -185,4 +189,13 @@ export function sortSlots(slots: Slot[], isPromoSet: boolean, order: 'card' | 's
     if (a.cardId !== b.cardId) return a.cardId < b.cardId ? -1 : 1;
     return a.sort - b.sort;
   });
+}
+
+/** Some card numbers arrive URL-encoded (e.g. the Unown "?" card as %3F). */
+function safeDecode(id: string) {
+  try {
+    return /%[0-9A-F]{2}/i.test(id) ? decodeURIComponent(id) : id;
+  } catch {
+    return id;
+  }
 }

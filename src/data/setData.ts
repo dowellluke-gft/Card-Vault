@@ -5,8 +5,9 @@ import { fillMissingPrices } from './pokemontcg';
 import { buildSlots, sortSlots } from './buildSlots';
 import { logoImage, td } from './tcgdex';
 import type { SetData, SetSummary, Slot } from './types';
+import { SUBSETS, type Subset } from './subsets';
 
-export const SET_SCHEMA = 4;
+export const SET_SCHEMA = 5;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -16,15 +17,25 @@ export async function getCachedSet(id: string): Promise<SetData | undefined> {
   return s && s.schema === SET_SCHEMA ? s : undefined;
 }
 
-/** Downloads (or re-downloads) a set's cards, variants and prices. */
-export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isPromoSet'>, onProgress?: Progress): Promise<SetData> {
-  onProgress?.(0, 1, 'Loading card list…');
-  // On a refresh, a card that fails to download keeps its previously saved details and price.
-  const previous = await getCachedSet(summary.id);
-  const reused = new Map<string, Slot[]>();
-  const set = await td.set(summary.id);
+interface PartResult {
+  set: Awaited<ReturnType<typeof td.set>>;
+  slots: Slot[];
+  failedIds: string[];
+  setWide: Set<string>;
+}
+
+/** Downloads one TCGdex set's cards and turns them into slots (with its own price gap-filling). */
+async function loadPart(
+  setId: string,
+  isPromoSet: boolean,
+  previous: SetData | undefined,
+  progress: (done: number) => void,
+  subset?: Subset,
+): Promise<PartResult> {
+  const set = await td.set(setId);
   const briefs = set.cards ?? [];
   const failedIds: string[] = [];
+  const reused = new Map<string, Slot[]>();
   const cards = await mapPool(
     briefs,
     8,
@@ -32,6 +43,7 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
       try {
         return await td.card(b.id);
       } catch {
+        // On a refresh, a card that fails to download keeps its previously saved details and price.
         const prev = previous?.slots.filter((x) => x.cardId === b.id && !previous.incompleteIds?.includes(b.id));
         if (prev?.length) {
           reused.set(b.id, prev);
@@ -42,23 +54,60 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
         return { ...b, set: { id: set.id, name: set.name } };
       }
     },
-    (d, t) => onProgress?.(d, t, `Loading cards ${d} of ${t}…`),
+    () => progress(1),
   );
-  const isPromoSet = summary.isPromoSet;
   const setWide = setWideStamps(cards.filter((c): c is NonNullable<typeof c> => !!c));
   let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet, setWide) : reused.get(briefs[i].id) ?? []));
-  onProgress?.(briefs.length, briefs.length, 'Filling in missing prices…');
+  // Prices are matched by card number, so each part is gap-filled against its own set.
   await fillMissingPrices(set.id, set.name, slots);
-  slots = sortSlots(slots, isPromoSet);
+  if (subset) {
+    slots = slots.map((sl) =>
+      sl.subset
+        ? sl
+        : { ...sl, subset: subset.name, localId: /^\d+$/.test(sl.localId) ? `${subset.code}${sl.localId}` : sl.localId },
+    );
+  }
+  return { set, slots, failedIds, setWide };
+}
+
+/** Downloads (or re-downloads) a set's cards, variants and prices — including subsets that belong with it. */
+export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isPromoSet'>, onProgress?: Progress): Promise<SetData> {
+  onProgress?.(0, 1, 'Loading card list…');
+  const previous = await getCachedSet(summary.id);
+  const subsets = SUBSETS[summary.id] ?? [];
+  const isPromoSet = summary.isPromoSet;
+  let done = 0;
+  let total = 0;
+  const sizes = await Promise.all([summary.id, ...subsets.map((s) => s.id)].map((id) => td.set(id).then((x) => x.cards?.length ?? 0).catch(() => 0)));
+  total = sizes.reduce((a, b) => a + b, 0);
+  const tick = (n: number) => {
+    done += n;
+    onProgress?.(done, Math.max(total, done), `Loading cards ${done} of ${Math.max(total, done)}…`);
+  };
+  const main = await loadPart(summary.id, isPromoSet, previous, tick);
+  const parts = [main];
+  for (const sub of subsets) {
+    try {
+      parts.push(await loadPart(sub.id, false, previous, tick, sub));
+    } catch {
+      /* a subset that can't load shouldn't block the main set; it comes back on the next refresh */
+    }
+  }
+  onProgress?.(done, Math.max(total, done), 'Sorting…');
+  const slots = sortSlots(parts.flatMap((p) => p.slots), isPromoSet);
+  const failedIds = parts.flatMap((p) => p.failedIds);
+  const stamps = new Set(parts.flatMap((p) => [...p.setWide]));
   const dates = slots.map((s) => s.priceDate).filter(Boolean) as string[];
+  const set = main.set;
   const data: SetData = {
     id: set.id,
     name: set.name,
     seriesName: set.serie?.name ?? '',
     releaseDate: set.releaseDate,
     logo: logoImage(set.logo),
-    total: set.cardCount?.total ?? briefs.length,
-    official: set.cardCount?.official ?? briefs.length,
+    total: parts.reduce((a, p) => a + (p.set.cardCount?.total ?? p.set.cards?.length ?? 0), 0),
+    official: set.cardCount?.official ?? set.cards?.length ?? 0,
+    subsets: parts.slice(1).map((p, i) => ({ name: subsets[i].name, count: p.set.cards?.length ?? 0 })),
     isPromoSet,
     slots,
     cardsFetchedAt: Date.now(),
@@ -66,7 +115,7 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
     pricesUpdatedAt: dates.sort().at(-1),
     incompleteCards: failedIds.length || undefined,
     incompleteIds: failedIds.length ? failedIds : undefined,
-    setWideStamps: setWide.size ? [...setWide] : undefined,
+    setWideStamps: stamps.size ? [...stamps] : undefined,
     schema: SET_SCHEMA,
   };
   await cacheSet(key(set.id), data);

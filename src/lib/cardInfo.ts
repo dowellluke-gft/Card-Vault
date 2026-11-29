@@ -22,6 +22,10 @@ export function cardSource(slot: Slot, set: Pick<SetData, 'name' | 'isPromoSet' 
   const parts = slot.variantKey.split('.');
   const [type] = parts;
   const out: string[] = [];
+  if (slot.subset && !set.isPromoSet) {
+    out.push(`Part of the ${slot.subset} subset of ${set.name} — pulled from ${set.name} booster packs (and products containing them), in place of a regular card.`);
+    return out;
+  }
   if (set.isPromoSet) {
     out.push(
       `${set.name}: promos are given out through special products — collection boxes, tins, blister packs, premium collections, Elite Trainer Boxes, events or magazine inserts. Search the card number (${slot.localId}) to find which product included it.`,

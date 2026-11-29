@@ -1,0 +1,31 @@
+// Subsets that come in the same booster packs as a main set but that the card databases list as a
+// separate set. A real master-set binder keeps them together, so Card Vault merges them into the main set.
+
+export interface Subset {
+  id: string;
+  name: string;
+  /** Short code put in front of plain numbers so they don't clash with the main set (e.g. CC001). */
+  code: string;
+}
+
+export const SUBSETS: Record<string, Subset[]> = {
+  '30th': [{ id: '30th-c', name: 'Classic Collection', code: 'CC' }],
+  cel25: [{ id: 'cel25cc', name: 'Classic Collection', code: 'CC' }],
+  swsh9: [{ id: 'swsh9tg', name: 'Trainer Gallery', code: 'TG' }],
+  swsh10: [{ id: 'swsh10tg', name: 'Trainer Gallery', code: 'TG' }],
+  swsh11: [{ id: 'swsh11tg', name: 'Trainer Gallery', code: 'TG' }],
+  swsh12: [{ id: 'swsh12tg', name: 'Trainer Gallery', code: 'TG' }],
+  'swsh12.5': [{ id: 'swsh12.5gg', name: 'Galarian Gallery', code: 'GG' }],
+  sm115: [{ id: 'sma', name: 'Shiny Vault', code: 'SV' }],
+  'swsh4.5': [{ id: 'swsh4.5sv', name: 'Shiny Vault', code: 'SV' }],
+  ex10: [{ id: 'exu', name: 'Unown Collection', code: 'U' }],
+};
+
+/** Empty duplicate listings whose cards are already inside the main set (Legendary Treasures has RC1–RC25). */
+const DUPLICATES: Record<string, string> = { rc: 'bw11' };
+
+/** subset id -> main set id (their own tiles are hidden from the library) */
+export const SUBSET_PARENT: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(SUBSETS).flatMap(([parent, subs]) => subs.map((s) => [s.id, parent]))),
+  ...DUPLICATES,
+};

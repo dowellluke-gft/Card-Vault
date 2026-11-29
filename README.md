@@ -37,6 +37,9 @@ appear at the top under **My sets**, and the **My collection** panel shows your 
   pockets per page.
 - **Order: card by card** keeps each card's variants side by side; **by section** lays the binder out as the
   main set, then all reverse holos, then special patterns (Poké Ball, Master Ball, Cosmos…), then promos.
+- Subsets that come in the same packs are merged into their main set's binder, after the numbered cards:
+  Classic Collections (Celebrations, 30th Celebration), Trainer Galleries, Galarian Gallery, Shiny Vaults and the
+  Unown Collection.
 - Every card the card database lists for a set is already in its binder. **Card not listed?** is only for the
   rare card that isn't: pull in a Black Star promo you keep with this set (with its picture and price), or type in a
   card the database doesn't have yet (with your own price). Added cards go at the back and count in totals and backups.

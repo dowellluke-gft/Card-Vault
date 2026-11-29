@@ -22,7 +22,7 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
   else state = mode.have >= mode.total ? 'owned' : mode.have > 0 ? 'partial' : 'missing';
   const need = mode.kind === 'all' ? mode.total - mode.have : 0;
   const showPlaceholder = state !== 'owned' || imgFailed || !slot.image;
-  const title = `#${slot.localId} ${slot.name} — ${slot.variantLabel}${slot.price != null ? ` — ${money(slot.price)}` : ''}`;
+  const title = `#${slot.localId} ${slot.name}${slot.subset ? ` (${slot.subset})` : ''} — ${slot.variantLabel}${slot.price != null ? ` — ${money(slot.price)}` : ''}`;
 
   return (
     <div
@@ -53,6 +53,7 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
               <span className="num">#{slot.localId}</span>
               <span className="nm">{slot.name}</span>
               <span className="vr">{slot.variantLabel}</span>
+              {slot.subset && <span className="vr">{slot.subset}</span>}
             </>
           )}
         </div>

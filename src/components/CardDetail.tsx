@@ -50,6 +50,7 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
             <span className="pill">{data.name}</span>
             <span className="pill">{slot.rarity}</span>
             {slot.promo && <span className="pill accent">Promo</span>}
+            {slot.subset && <span className="pill accent">{slot.subset}</span>}
           </div>
 
           <h3 className="dh">Variants & market prices</h3>

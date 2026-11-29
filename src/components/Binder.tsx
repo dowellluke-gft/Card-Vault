@@ -1,28 +1,74 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCatalog } from '../lib/useCatalog';
 import { useSetData } from '../lib/useSetData';
 import { href } from '../lib/router';
-import { dateLabel, year } from '../lib/format';
-import { isOwned, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
+import { year } from '../lib/format';
+import { applyExtraToCopy, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
 import { LAYOUTS, type Layout } from '../store/types';
+import { ALL, ownedCountFor, type CopyView } from '../store/stats';
 import type { Slot } from '../data/types';
 import { BackIcon, SearchIcon } from './Icons';
 import { SetLogo } from './SetLogo';
 import { BinderSpread } from './BinderSpread';
 import { Pocket } from './Pocket';
+import { CopySwitcher, ManageCopies } from './CopyControls';
+import { CopiesEditor } from './CopiesEditor';
+import { CardDetail } from './CardDetail';
+import { Modal } from './Modal';
+import { SummaryBar } from './SummaryBar';
+
+type Show = 'all' | 'have' | 'missing';
+type Sort = 'set' | 'cheap' | 'expensive';
+
+/** Remembers your last view of each set for this browser session. */
+function useSessionState<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      const raw = sessionStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = useCallback(
+    (next: T) => {
+      setV(next);
+      try {
+        sessionStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+    },
+    [key],
+  );
+  return [v, set];
+}
 
 export function Binder({ setId }: { setId: string }) {
   const { catalog } = useCatalog();
   const summary = catalog?.sets.find((s) => s.id === setId);
-  const { data, loading, progress, error } = useSetData(summary);
+  const setState = useSetData(summary);
+  const { data, loading, progress, error } = setState;
   const collection = useCollection();
   const sc = setCollectionOf(collection, setId);
   const layout = collection.settings.layout;
-  const copyId = sc.copies[0].id;
 
+  const [viewRaw, setView] = useSessionState<CopyView>(`cv:view:${setId}`, sc.copies[0].id);
+  // Fall back to a valid view if the remembered copy was removed.
+  const view: CopyView = viewRaw === ALL ? (sc.copies.length > 1 ? ALL : sc.copies[0].id) : sc.copies.some((c) => c.id === viewRaw) ? viewRaw : sc.copies[0].id;
+  const [show, setShow] = useSessionState<Show>(`cv:show:${setId}`, 'all');
+  const [sort, setSort] = useSessionState<Sort>(`cv:sort:${setId}`, 'set');
   const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('');
   const [variant, setVariant] = useState('');
+  const [manage, setManage] = useState(false);
+  const [panelSlot, setPanelSlot] = useState<Slot | null>(null);
+  const [detailSlot, setDetailSlot] = useState<Slot | null>(null);
+  const [showExtras, setShowExtras] = useState(false);
+
+  useEffect(() => {
+    if (viewRaw !== view) setView(view);
+  }, [viewRaw, view, setView]);
 
   const rarities = useMemo(() => [...new Set(data?.slots.map((s) => s.rarity) ?? [])].sort(), [data]);
   const variants = useMemo(() => [...new Set(data?.slots.map((s) => s.variantLabel) ?? [])].sort(), [data]);
@@ -30,23 +76,54 @@ export function Binder({ setId }: { setId: string }) {
   const filtered = useMemo(() => {
     if (!data) return [];
     const needle = q.trim().toLowerCase().replace(/^#/, '');
-    return data.slots.filter((s) => {
+    const total = view === ALL ? sc.copies.length : 1;
+    const haveOf = (s: Slot) => (view === ALL ? ownedCountFor(sc, s.key) : sc.owned[view]?.[s.key] ? 1 : 0);
+    const out = data.slots.filter((s) => {
       if (rarity && s.rarity !== rarity) return false;
       if (variant && s.variantLabel !== variant) return false;
+      if (show === 'have' && haveOf(s) === 0) return false;
+      // In "All copies", missing = at least one copy still needs it.
+      if (show === 'missing' && haveOf(s) >= total) return false;
       if (needle) {
         const num = s.localId.toLowerCase();
-        const numNoZeros = num.replace(/^0+(?=\d)/, '');
-        if (!s.name.toLowerCase().includes(needle) && num !== needle && numNoZeros !== needle.replace(/^0+(?=\d)/, '')) return false;
+        const strip = (x: string) => x.replace(/^0+(?=\d)/, '');
+        if (!s.name.toLowerCase().includes(needle) && num !== needle && strip(num) !== strip(needle)) return false;
       }
       return true;
     });
-  }, [data, q, rarity, variant]);
+    if (show === 'missing' && sort !== 'set') {
+      const dir = sort === 'cheap' ? 1 : -1;
+      out.sort((a, b) => {
+        // unknown prices always last
+        if (a.price == null || b.price == null) return a.price == null ? (b.price == null ? 0 : 1) : -1;
+        return (a.price - b.price) * dir;
+      });
+    }
+    return out;
+  }, [data, q, rarity, variant, show, sort, view, sc]);
 
-  const onClick = useCallback((slot: Slot) => toggleOwned(setId, copyId, slot.key), [setId, copyId]);
-  const onInfo = useCallback((_slot: Slot) => {}, []);
+  // Extras that could fill a gap in another copy.
+  const extraSuggestions = useMemo(() => {
+    if (!data) return [];
+    return data.slots
+      .filter((s) => (sc.extras[s.key] ?? 0) > 0)
+      .map((s) => ({ slot: s, missing: sc.copies.filter((c) => !sc.owned[c.id]?.[s.key]) }))
+      .filter((x) => x.missing.length > 0);
+  }, [data, sc]);
+
+  const onClick = useCallback(
+    (slot: Slot) => {
+      if (view === ALL) setPanelSlot(slot);
+      else toggleOwned(setId, view, slot.key);
+    },
+    [setId, view],
+  );
+  const onInfo = useCallback((slot: Slot) => setDetailSlot(slot), []);
 
   if (!catalog) return <div className="loading"><div className="spinner" />Loading…</div>;
   if (!summary) return <div className="error-box">That set wasn't found. <a href={href.library()}>Back to the library</a></div>;
+
+  const currentCopyName = view === ALL ? 'All copies' : sc.copies.find((c) => c.id === view)?.name;
 
   return (
     <div>
@@ -61,6 +138,8 @@ export function Binder({ setId }: { setId: string }) {
             {data ? ` · ${data.total} cards · ${data.slots.length} slots incl. all variants` : ''}
           </span>
         </div>
+        <div className="spacer" />
+        <CopySwitcher sc={sc} view={view} onChange={setView} onManage={() => setManage(true)} />
       </div>
 
       {loading && (
@@ -73,11 +152,25 @@ export function Binder({ setId }: { setId: string }) {
           <div className="muted small">First time only — this set is saved on your device after this.</div>
         </div>
       )}
-      {error && <div className="error-box">{error}</div>}
+      {error && <div className="error-box" style={{ marginBottom: 10 }}>{error}</div>}
 
       {data && (
         <>
+          <SummaryBar setId={setId} data={data} sc={sc} view={view} setState={setState} />
+
           <div className="toolbar card">
+            <div className="seg" role="group" aria-label="Show cards">
+              <button className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>All cards</button>
+              <button className={show === 'have' ? 'on' : ''} onClick={() => setShow('have')}>Cards I have</button>
+              <button className={show === 'missing' ? 'on' : ''} onClick={() => setShow('missing')}>Cards I'm missing</button>
+            </div>
+            {show === 'missing' && (
+              <select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort missing cards">
+                <option value="set">Set order</option>
+                <option value="cheap">Cheapest first</option>
+                <option value="expensive">Most expensive first</option>
+              </select>
+            )}
             <div className="search">
               <SearchIcon />
               <input className="input" placeholder="Search name or number…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search cards" />
@@ -91,31 +184,88 @@ export function Binder({ setId }: { setId: string }) {
               {variants.map((v) => <option key={v}>{v}</option>)}
             </select>
             <div className="spacer" />
-            <span className="muted small">Pockets</span>
             <div className="seg" role="group" aria-label="Pocket layout">
               {LAYOUTS.map((l) => (
-                <button key={l} className={layout === l ? 'on' : ''} onClick={() => setLayout(l as Layout)}>{l.replace('x', '×')}</button>
+                <button key={l} className={layout === l ? 'on' : ''} onClick={() => setLayout(l as Layout)} title={`${l.replace('x', '×')} pockets per page`}>
+                  {l.replace('x', '×')}
+                </button>
               ))}
             </div>
           </div>
 
-          <div className="muted small" style={{ margin: '0 2px 10px' }}>
-            Showing {filtered.length} of {data.slots.length} slots · Prices updated {dateLabel(data.pricesUpdatedAt)}
+          <div className="row small muted" style={{ margin: '0 2px 10px' }}>
+            <span>
+              {currentCopyName} · showing {filtered.length} of {data.slots.length} slots ·{' '}
+              {view === ALL ? 'Tap a card to mark which copies have it' : 'Tap a card to mark it owned / missing'} · ⓘ for details
+            </span>
+            {extraSuggestions.length > 0 && (
+              <button className="btn small accent" onClick={() => setShowExtras(true)}>
+                💡 {extraSuggestions.length} extra{extraSuggestions.length === 1 ? '' : 's'} can fill gaps
+              </button>
+            )}
           </div>
 
           {filtered.length ? (
             <BinderSpread
               slots={filtered}
               layout={layout}
-              resetKey={`${q}|${rarity}|${variant}`}
+              resetKey={`${q}|${rarity}|${variant}|${show}|${sort}|${view}`}
               renderPocket={(s) => (
-                <Pocket slot={s} mode={{ kind: 'single', owned: isOwned(sc, copyId, s.key) }} onClick={onClick} onInfo={onInfo} />
+                <Pocket
+                  slot={s}
+                  extras={sc.extras[s.key] ?? 0}
+                  mode={
+                    view === ALL
+                      ? { kind: 'all', have: ownedCountFor(sc, s.key), total: sc.copies.length }
+                      : { kind: 'single', owned: !!sc.owned[view]?.[s.key], condition: sc.owned[view]?.[s.key]?.c }
+                  }
+                  onClick={onClick}
+                  onInfo={onInfo}
+                />
               )}
             />
           ) : (
-            <div className="binder-wrap"><div className="empty-state">No cards match these filters.</div></div>
+            <div className="binder-wrap">
+              <div className="empty-state">
+                {show === 'missing' ? '🎉 Nothing missing here — this view is complete!' : show === 'have' ? 'No cards marked yet in this view.' : 'No cards match these filters.'}
+              </div>
+            </div>
           )}
         </>
+      )}
+
+      {manage && <ManageCopies setId={setId} sc={sc} onClose={() => setManage(false)} />}
+      {panelSlot && (
+        <Modal title={`#${panelSlot.localId} ${panelSlot.name}`} onClose={() => setPanelSlot(null)}>
+          <div className="muted small" style={{ marginTop: -6, marginBottom: 10 }}>{panelSlot.variantLabel} — which copies have this card?</div>
+          <CopiesEditor setId={setId} sc={sc} slot={panelSlot} />
+          <div className="row" style={{ marginTop: 12 }}>
+            <button className="btn small" onClick={() => { setDetailSlot(panelSlot); setPanelSlot(null); }}>Card details & prices</button>
+            <div className="spacer" />
+            <button className="btn primary" onClick={() => setPanelSlot(null)}>Done</button>
+          </div>
+        </Modal>
+      )}
+      {detailSlot && data && (
+        <CardDetail setId={setId} data={data} sc={sc} slot={detailSlot} onClose={() => setDetailSlot(null)} />
+      )}
+      {showExtras && (
+        <Modal title="Extras that can fill gaps" onClose={() => setShowExtras(false)}>
+          {extraSuggestions.length === 0 && <p className="muted">All your extras are used up. 🎉</p>}
+          {extraSuggestions.map(({ slot, missing }) => (
+            <div key={slot.key} className="check-row" style={{ flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 160px' }}>
+                <b>#{slot.localId} {slot.name}</b>
+                <div className="muted small">{slot.variantLabel} · {sc.extras[slot.key]} extra</div>
+              </div>
+              {missing.slice(0, sc.extras[slot.key]).map((c) => (
+                <button key={c.id} className="btn small accent" onClick={() => applyExtraToCopy(setId, slot.key, c.id)}>
+                  Put in {c.name}
+                </button>
+              ))}
+            </div>
+          ))}
+        </Modal>
       )}
     </div>
   );

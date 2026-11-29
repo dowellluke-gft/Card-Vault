@@ -89,7 +89,8 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket }: Props) {
   const pages = Array.from({ length: pagesPerView }, (_, i) => clamped * pagesPerView + i);
 
   // Size the binder so a full spread fits on screen without scrolling.
-  const pocketH = Math.max(110, (vh - (narrow ? 250 : 300)) / rows);
+  // Fit one spread (plus the pager) in the window; the toolbar scrolls away above it.
+  const pocketH = Math.max(110, (vh - (narrow ? 150 : 170)) / rows - 8);
   const pocketW = (pocketH * 63) / 88;
   const pageW = cols * pocketW + (cols - 1) * 8 + 24;
   const maxWidth = narrow ? undefined : Math.max(560, pagesPerView * pageW + 26 + 36);

@@ -1,0 +1,63 @@
+import type { Slot } from '../data/types';
+import { applyExtraToCopy, setCondition, setExtras, setOwned } from '../store/collection';
+import { CONDITION_NAMES, CONDITIONS, type Condition, type SetCollection } from '../store/types';
+
+/** Checkbox per copy (+ condition), and spare "extras" for one card. */
+export function CopiesEditor({ setId, sc, slot }: { setId: string; sc: SetCollection; slot: Slot }) {
+  const extras = sc.extras[slot.key] ?? 0;
+  const missingIn = sc.copies.filter((c) => !sc.owned[c.id]?.[slot.key]);
+  return (
+    <div>
+      {sc.copies.map((c) => {
+        const entry = sc.owned[c.id]?.[slot.key];
+        const id = `own-${c.id}`;
+        return (
+          <div key={c.id} className="check-row">
+            <input id={id} type="checkbox" checked={!!entry} onChange={(e) => setOwned(setId, c.id, slot.key, e.target.checked)} />
+            <label htmlFor={id}>{c.name}</label>
+            <select
+              className="select"
+              aria-label={`Condition in ${c.name}`}
+              disabled={!entry}
+              value={entry?.c ?? ''}
+              onChange={(e) => setCondition(setId, c.id, slot.key, (e.target.value || undefined) as Condition | undefined)}
+            >
+              <option value="">Condition…</option>
+              {CONDITIONS.map((k) => (
+                <option key={k} value={k}>{k} – {CONDITION_NAMES[k]}</option>
+              ))}
+            </select>
+          </div>
+        );
+      })}
+      <div className="check-row" style={{ background: '#faf9f6' }}>
+        <label htmlFor="extras" style={{ flex: 1 }}>
+          Extras <span className="muted small">(spare cards beyond your copies)</span>
+        </label>
+        <button className="btn small" aria-label="One fewer extra" onClick={() => setExtras(setId, slot.key, extras - 1)} disabled={!extras}>−</button>
+        <input
+          id="extras"
+          className="input"
+          style={{ width: 56, textAlign: 'center' }}
+          inputMode="numeric"
+          value={extras}
+          onChange={(e) => setExtras(setId, slot.key, Number(e.target.value.replace(/\D/g, '')))}
+        />
+        <button className="btn small" aria-label="One more extra" onClick={() => setExtras(setId, slot.key, extras + 1)}>+</button>
+      </div>
+      {extras > 0 && missingIn.length > 0 && (
+        <div className="suggest">
+          💡 You have {extras} spare {extras === 1 ? 'copy' : 'copies'} of this card and{' '}
+          {missingIn.map((c) => c.name).join(', ')} {missingIn.length === 1 ? 'is' : 'are'} missing it.
+          <div className="row" style={{ marginTop: 6 }}>
+            {missingIn.slice(0, extras).map((c) => (
+              <button key={c.id} className="btn small accent" onClick={() => applyExtraToCopy(setId, slot.key, c.id)}>
+                Move an extra into {c.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

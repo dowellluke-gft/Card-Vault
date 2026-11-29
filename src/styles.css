@@ -250,3 +250,23 @@ h2 { font-size: 18px; }
 .empty-state { text-align: center; padding: 40px 16px; color: #c5cbd8; }
 
 .footer { text-align: center; padding: 30px 16px 40px; color: var(--ink-3); font-size: 12px; }
+
+.suggest { background: #fff7e6; border: 1px solid #f3d9a4; color: #5a3a00; padding: 10px 12px; border-radius: 10px; margin-top: 8px; font-size: 13.5px; }
+
+/* ---------- Summary bar ---------- */
+.summary { padding: 12px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+.summary-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; }
+.stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat .lbl { font-size: 12px; color: var(--ink-3); font-weight: 600; }
+.stat .val { font-size: 19px; font-weight: 750; letter-spacing: -.2px; white-space: nowrap; }
+.stat .sub { font-size: 12px; color: var(--ink-3); }
+.stat button.val { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; text-decoration: underline dotted #b8b3a8; text-underline-offset: 4px; }
+.copy-progress { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ink-2); border-top: 1px dashed var(--line); padding-top: 8px; }
+.copy-progress .cp { display: flex; align-items: center; gap: 6px; }
+.copy-progress .progress { width: 70px; height: 5px; }
+
+/* ---------- Card detail ---------- */
+.detail { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 18px; }
+.detail-img img { width: 100%; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.detail-body { min-width: 0; }
+@media (max-width: 640px) { .detail { grid-template-columns: 1fr; } .detail-img { max-width: 240px; margin: 0 auto; } }

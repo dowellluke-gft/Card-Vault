@@ -10,11 +10,12 @@ export type PocketMode =
 interface Props {
   slot: Slot;
   mode: PocketMode;
+  extras?: number;
   onClick: (slot: Slot) => void;
   onInfo: (slot: Slot) => void;
 }
 
-export const Pocket = memo(function Pocket({ slot, mode, onClick, onInfo }: Props) {
+export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, onInfo }: Props) {
   const [imgFailed, setImgFailed] = useState(false);
   let state: 'owned' | 'partial' | 'missing';
   if (mode.kind === 'single') state = mode.owned ? 'owned' : 'missing';
@@ -64,6 +65,7 @@ export const Pocket = memo(function Pocket({ slot, mode, onClick, onInfo }: Prop
             <span className="badge-need">Needs {need}</span>
           ))}
         {mode.kind === 'single' && mode.owned && mode.condition && <span className="cond">{mode.condition}</span>}
+        {extras > 0 && <span className="cond" title={`${extras} extra (spare) ${extras === 1 ? 'copy' : 'copies'}`}>+{extras} extra</span>}
         <button
           className="info-btn"
           aria-label={`Details for ${slot.name}`}

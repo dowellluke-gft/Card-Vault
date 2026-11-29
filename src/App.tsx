@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { href, useRoute } from './lib/router';
 import { BackupModal } from './components/BackupModal';
+import { useUpdateAvailable } from './lib/updateCheck';
 import { useStoreStatus } from './store/collection';
 import { Library } from './components/Library';
 import { Binder } from './components/Binder';
@@ -10,6 +11,7 @@ export function App() {
   const route = useRoute();
   const { saveError } = useStoreStatus();
   const [backupOpen, setBackupOpen] = useState(false);
+  const updateReady = useUpdateAvailable();
   return (
     <>
       <header className="topbar">
@@ -23,6 +25,18 @@ export function App() {
           <button onClick={() => setBackupOpen(true)}>Backup</button>
         </nav>
       </header>
+      {updateReady && (
+        <div className="update-bar" role="status">
+          A new version of Card Vault is ready.
+          <button
+            className="btn small accent"
+            // a fresh address skips any old copy the browser kept
+            onClick={() => location.replace(`${location.pathname}?v=${Date.now()}${location.hash}`)}
+          >
+            Reload
+          </button>
+        </div>
+      )}
       {saveError && <div className="error-box" style={{ borderRadius: 0 }}>{saveError}</div>}
       <main className="main">
         {route.name === 'set' ? <Binder key={route.id} setId={route.id} /> : route.name === 'shopping' ? <ShoppingList /> : <Library />}

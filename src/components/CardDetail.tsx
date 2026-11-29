@@ -1,16 +1,79 @@
+import { useState } from 'react';
 import type { SetData, Slot } from '../data/types';
 import type { SetCollection } from '../store/types';
+import { dateLabel, money } from '../lib/format';
+import { cardSource, findLinks } from '../lib/cardInfo';
+import { useCatalog } from '../lib/useCatalog';
+import { ownedCountFor } from '../store/stats';
 import { Modal } from './Modal';
 import { CopiesEditor } from './CopiesEditor';
+import { ExternalIcon } from './Icons';
 
-export function CardDetail({ setId, sc, slot, onClose }: { setId: string; data: SetData; sc: SetCollection; slot: Slot; onClose: () => void }) {
+export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId: string; data: SetData; sc: SetCollection; slot: Slot; onClose: () => void }) {
+  const [slot, setSlot] = useState(initial);
+  const { catalog } = useCatalog();
+  const seriesId = catalog?.sets.find((s) => s.id === setId)?.seriesId;
+  const siblings = data.slots.filter((s) => s.cardId === slot.cardId);
+  const links = findLinks(slot, data.name, data.official);
+  const [imgFailed, setImgFailed] = useState(false);
+  const big = slot.image?.replace('/low.webp', '/high.webp');
+
   return (
     <Modal title={`#${slot.localId} ${slot.name}`} onClose={onClose} wide>
       <div className="detail">
-        <div className="detail-img">{slot.image && <img src={slot.image.replace('/low.webp', '/high.webp')} alt={slot.name} />}</div>
+        <div className="detail-img">
+          {big && !imgFailed ? (
+            <img src={big} alt={`${slot.name} card`} onError={() => setImgFailed(true)} />
+          ) : (
+            <div className="pocket missing" style={{ cursor: 'default' }}>
+              <div className="placeholder"><span className="num">#{slot.localId}</span><span className="nm">{slot.name}</span></div>
+            </div>
+          )}
+          {slot.illustrator && <div className="muted small" style={{ marginTop: 8, textAlign: 'center' }}>Illustrated by {slot.illustrator}</div>}
+        </div>
         <div className="detail-body">
-          <div className="muted small" style={{ marginBottom: 8 }}>{slot.variantLabel} · {slot.rarity}</div>
-          <h3 style={{ marginBottom: 8 }}>Your copies</h3>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <span className="pill">{data.name}</span>
+            <span className="pill">{slot.rarity}</span>
+            {slot.promo && <span className="pill accent">Promo</span>}
+          </div>
+
+          <h3 className="dh">Variants & market prices</h3>
+          <table className="table">
+            <thead>
+              <tr><th>Variant</th><th className="num">TCGplayer market</th><th className="num">You have</th></tr>
+            </thead>
+            <tbody>
+              {siblings.map((s) => (
+                <tr key={s.key} className={s.key === slot.key ? 'sel' : ''} onClick={() => setSlot(s)} style={{ cursor: 'pointer' }}>
+                  <td>{s.key === slot.key ? <b>{s.variantLabel}</b> : <span className="linkish">{s.variantLabel}</span>}</td>
+                  <td className="num">{s.price != null ? <b>{money(s.price)}</b> : <span className="muted">no price</span>}</td>
+                  <td className="num">{ownedCountFor(sc, s.key)} of {sc.copies.length}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="muted small" style={{ marginTop: 4 }}>
+            {slot.price != null
+              ? `Price for ${slot.variantLabel}: updated ${dateLabel(slot.priceDate)}${slot.priceSource === 'pokemontcg' ? ' (via pokemontcg.io — may be less current)' : ''}.`
+              : 'No market price is published for this variant yet.'}
+          </div>
+
+          <h3 className="dh">Where it comes from</h3>
+          {cardSource(slot, data, seriesId).map((t, i) => (
+            <p key={i} className="source">{t}</p>
+          ))}
+
+          <h3 className="dh">Find it</h3>
+          <div className="row">
+            <a className="btn" href={links.tcgplayer} target="_blank" rel="noopener noreferrer">TCGplayer <ExternalIcon /></a>
+            <a className="btn" href={links.ebay} target="_blank" rel="noopener noreferrer">eBay <ExternalIcon /></a>
+            {slot.tcgplayerProductId && (
+              <a className="btn small ghost" href={links.tcgplayerSearch} target="_blank" rel="noopener noreferrer">TCGplayer search <ExternalIcon /></a>
+            )}
+          </div>
+
+          <h3 className="dh">Your copies — {slot.variantLabel}</h3>
           <CopiesEditor setId={setId} sc={sc} slot={slot} />
         </div>
       </div>

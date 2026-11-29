@@ -285,3 +285,25 @@ h2 { font-size: 18px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
 .chart { position: relative; }
 .tooltip { position: absolute; top: 4px; transform: translateX(-50%); background: #1b2233; color: #fff; padding: 7px 10px; border-radius: 8px; font-size: 12px; pointer-events: none; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.25); z-index: 5; display: flex; flex-direction: column; gap: 3px; }
+
+.dh { font-size: 14px; margin: 16px 0 8px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .5px; }
+.detail-body .dh:first-of-type { margin-top: 4px; }
+.source { margin: 0 0 6px; font-size: 14px; line-height: 1.45; }
+.table tr.sel td { background: #eef3fc; }
+.linkish { color: var(--brand-2); text-decoration: underline dotted; }
+
+/* ---------- Shopping list ---------- */
+.total-box { display: flex; flex-direction: column; align-items: flex-end; }
+.total-box b { font-size: 20px; }
+.thumb { width: 34px; height: 47px; object-fit: cover; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.shop-table tfoot td { border-top: 2px solid var(--line); border-bottom: 0; padding-top: 10px; }
+.print-only { display: none; }
+@media print {
+  .topbar, .footer, .no-print, .nav { display: none !important; }
+  .print-only { display: block; margin-bottom: 10px; }
+  body, .main { background: #fff; padding: 0; }
+  .card { box-shadow: none; border: 0; }
+  .table { font-size: 11px; }
+  .table td, .table th { padding: 4px 6px; }
+  a { color: inherit; text-decoration: none; }
+}

@@ -2,6 +2,7 @@ import { href, useRoute } from './lib/router';
 import { useStoreStatus } from './store/collection';
 import { Library } from './components/Library';
 import { Binder } from './components/Binder';
+import { ShoppingList } from './components/ShoppingList';
 
 export function App() {
   const route = useRoute();
@@ -15,11 +16,12 @@ export function App() {
         </a>
         <nav className="nav">
           <a href={href.library()} className={route.name === 'library' ? 'active' : ''}>Library</a>
+          <a href={href.shopping()} className={route.name === 'shopping' ? 'active' : ''}>Shopping list</a>
         </nav>
       </header>
       {saveError && <div className="error-box" style={{ borderRadius: 0 }}>{saveError}</div>}
       <main className="main">
-        {route.name === 'set' ? <Binder key={route.id} setId={route.id} /> : <Library />}
+        {route.name === 'set' ? <Binder key={route.id} setId={route.id} /> : route.name === 'shopping' ? <ShoppingList /> : <Library />}
       </main>
       <footer className="footer">
         Card data, images and prices from TCGdex (TCGplayer market prices, USD), with gaps filled from pokemontcg.io.

@@ -195,8 +195,12 @@ export function Binder({ setId }: { setId: string }) {
               {variants.map((v) => <option key={v}>{v}</option>)}
             </select>
             <div className="spacer" />
-            <button className="btn small" onClick={() => setAdding(true)} title="Add promos from other sets, or cards that aren't in the database">
-              + Add missing cards
+            <button
+              className="btn small ghost"
+              onClick={() => setAdding(true)}
+              title="Every card listed for this set is already in the binder. Use this only for a card that isn't listed (e.g. a promo that belongs with this set)."
+            >
+              Card not listed?
             </button>
             <select className="select" value={order} onChange={(e) => setBinderOrder(e.target.value as BinderOrder)} aria-label="Binder order">
               <option value="card">Order: card by card</option>

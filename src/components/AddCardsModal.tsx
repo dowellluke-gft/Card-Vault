@@ -30,10 +30,11 @@ export function AddCardsModal({
   const addedCards = [...new Map(added.map((a) => [a.cardId, a])).values()];
 
   return (
-    <Modal title={`Add missing cards to ${setName}`} onClose={onClose} wide>
+    <Modal title={`Add a card that isn't listed in ${setName}`} onClose={onClose} wide>
       <p className="muted small" style={{ marginTop: 0 }}>
-        Promos and special cards that belong with this set but aren’t listed in it by the card database. Added cards go at the back of the
-        binder (after the numbered cards) and count in your totals, shopping list and backups.
+        You don’t need this for normal use — every card the card database lists for this set is already in your binder. Use it only for a
+        card that isn’t listed: a Black Star promo you keep with this set, or a card the database doesn’t have yet. It goes at the back of the
+        binder and counts in your totals, shopping list and backups.
       </p>
       <div className="seg" role="tablist" style={{ marginBottom: 12 }}>
         <button role="tab" aria-selected={tab === 'promos'} className={tab === 'promos' ? 'on' : ''} onClick={() => setTab('promos')}>

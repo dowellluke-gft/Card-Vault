@@ -37,9 +37,9 @@ appear at the top under **My sets**, and the **My collection** panel shows your 
   pockets per page.
 - **Order: card by card** keeps each card's variants side by side; **by section** lays the binder out as the
   main set, then all reverse holos, then special patterns (Poké Ball, Master Ball, Cosmos…), then promos.
-- **+ Add missing cards** fills gaps the card database has: pull promos (e.g. Black Star Promos) or cards from any
-  other set into this binder with their pictures and prices, or type in a card the database doesn't list
-  (with your own price). Added cards go at the back of the binder and are included in totals and backups.
+- Every card the card database lists for a set is already in its binder. **Card not listed?** is only for the
+  rare card that isn't: pull in a Black Star promo you keep with this set (with its picture and price), or type in a
+  card the database doesn't have yet (with your own price). Added cards go at the back and count in totals and backups.
 - **All cards / Cards I have / Cards I'm missing** filters the binder. In the missing view you can sort
   cheapest or most expensive first.
 - Search by name or number, and filter by rarity or variant.

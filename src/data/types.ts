@@ -67,5 +67,8 @@ export interface SetData {
   pricesFetchedAt: number;
   /** Most recent "price last updated" date reported by TCGplayer data. */
   pricesUpdatedAt?: string;
+  /** Cards whose details couldn't be downloaded last time (shown with basic info only). */
+  incompleteCards?: number;
+  incompleteIds?: string[];
   schema: number;
 }

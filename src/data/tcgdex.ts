@@ -59,7 +59,7 @@ export const td = {
   seriesList: () => fetchJson<{ id: string; name: string; logo?: string }[]>(`${TCGDEX}/series`),
   series: (id: string) => fetchJson<TdSeries>(`${TCGDEX}/series/${encodeURIComponent(id)}`),
   set: (id: string) => fetchJson<TdSet>(`${TCGDEX}/sets/${encodeURIComponent(id)}`),
-  card: (id: string) => fetchJson<TdCard>(`${TCGDEX}/cards/${encodeURIComponent(id)}`, { retries: 4 }),
+  card: (id: string) => fetchJson<TdCard>(`${TCGDEX}/cards/${encodeURIComponent(id)}`),
 };
 
 /** Image URL helpers. TCGdex serves `<base>/low.webp` and `<base>/high.webp`. */

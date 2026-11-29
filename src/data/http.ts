@@ -10,7 +10,8 @@ export async function fetchJson<T>(
   url: string,
   opts: { retries?: number; timeoutMs?: number; init?: RequestInit } = {},
 ): Promise<T> {
-  const { retries = 3, timeoutMs = 20000, init } = opts;
+  // The card API has brief "temporarily unavailable" blips, so back off for up to ~20 seconds in total.
+  const { retries = 5, timeoutMs = 20000, init } = opts;
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     const ctrl = new AbortController();
@@ -23,7 +24,7 @@ export async function fetchJson<T>(
     } catch (err) {
       lastErr = err;
       if (err instanceof HttpError && err.status === 404) throw err;
-      if (attempt < retries) await sleep(400 * 2 ** attempt + Math.random() * 300);
+      if (attempt < retries) await sleep(Math.min(8000, 600 * 2 ** attempt) + Math.random() * 400);
     } finally {
       clearTimeout(timer);
     }

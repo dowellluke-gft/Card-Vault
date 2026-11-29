@@ -4,7 +4,7 @@ import { mapPool } from './http';
 import { fillMissingPrices } from './pokemontcg';
 import { buildSlots, sortSlots } from './buildSlots';
 import { logoImage, td } from './tcgdex';
-import type { SetData, SetSummary } from './types';
+import type { SetData, SetSummary, Slot } from './types';
 
 export const SET_SCHEMA = 3;
 const key = (id: string) => `set:${id}`;
@@ -19,8 +19,12 @@ export async function getCachedSet(id: string): Promise<SetData | undefined> {
 /** Downloads (or re-downloads) a set's cards, variants and prices. */
 export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isPromoSet'>, onProgress?: Progress): Promise<SetData> {
   onProgress?.(0, 1, 'Loading card list…');
+  // On a refresh, a card that fails to download keeps its previously saved details and price.
+  const previous = await getCachedSet(summary.id);
+  const reused = new Map<string, Slot[]>();
   const set = await td.set(summary.id);
   const briefs = set.cards ?? [];
+  const failedIds: string[] = [];
   const cards = await mapPool(
     briefs,
     8,
@@ -28,14 +32,20 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
       try {
         return await td.card(b.id);
       } catch {
-        // If one card's details fail, keep a basic slot rather than dropping the card.
+        const prev = previous?.slots.filter((x) => x.cardId === b.id && !previous.incompleteIds?.includes(b.id));
+        if (prev?.length) {
+          reused.set(b.id, prev);
+          return null;
+        }
+        // Otherwise keep a basic slot rather than dropping the card.
+        failedIds.push(b.id);
         return { ...b, set: { id: set.id, name: set.name } };
       }
     },
     (d, t) => onProgress?.(d, t, `Loading cards ${d} of ${t}…`),
   );
   const isPromoSet = summary.isPromoSet;
-  let slots = cards.flatMap((c) => buildSlots(c, isPromoSet));
+  let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet) : reused.get(briefs[i].id) ?? []));
   onProgress?.(briefs.length, briefs.length, 'Filling in missing prices…');
   await fillMissingPrices(set.id, set.name, slots);
   slots = sortSlots(slots, isPromoSet);
@@ -53,6 +63,8 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
     cardsFetchedAt: Date.now(),
     pricesFetchedAt: Date.now(),
     pricesUpdatedAt: dates.sort().at(-1),
+    incompleteCards: failedIds.length || undefined,
+    incompleteIds: failedIds.length ? failedIds : undefined,
     schema: SET_SCHEMA,
   };
   await cacheSet(key(set.id), data);

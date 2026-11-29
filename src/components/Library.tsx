@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useCatalog } from '../lib/useCatalog';
+import { refreshCatalog, useCatalog } from '../lib/useCatalog';
 import { useCachedSets } from '../lib/useSetData';
 import { href } from '../lib/router';
 import { money, pct, year } from '../lib/format';
@@ -45,7 +45,13 @@ export function Library() {
         Loading every Pokémon set…
       </div>
     );
-  if (error && !catalog) return <div className="error-box">{error}</div>;
+  if (error && !catalog)
+    return (
+      <div className="error-box row">
+        <span style={{ flex: 1 }}>{error}</span>
+        <button className="btn small" onClick={() => refreshCatalog()}>Try again</button>
+      </div>
+    );
   if (!catalog) return null;
 
   return (

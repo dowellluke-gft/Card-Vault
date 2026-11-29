@@ -87,6 +87,12 @@ export function SummaryBar({ setId, data, sc, view, setState }: { setId: string;
           <RefreshIcon /> {setState.refreshing ? (setState.progress?.label ?? 'Refreshing…') : 'Refresh prices'}
         </button>
       </div>
+      {!!data.incompleteCards && (
+        <div className="suggest">
+          {data.incompleteCards} card{data.incompleteCards === 1 ? '' : 's'} didn't fully load last time (the card service was busy), so some variants or prices may be missing.
+          Click <b>Refresh prices</b> to fix.
+        </div>
+      )}
       {view !== ALL && multi && (
         <div className="muted small">Gain/loss compares this set's expenses with the value of all copies you hold.</div>
       )}

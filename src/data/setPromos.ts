@@ -11,11 +11,18 @@ export interface SetPromo {
   name: string;
   /** Where it comes from, shown in the card's details. */
   source: string;
+  /** Label shown on the slot before the card database has the card (default "Promo"). */
+  label?: string;
 }
 
 export interface SetPromoList {
   fromSet: string;
   promos: SetPromo[];
+  /**
+   * For promos no card database lists yet under a known id: look for a set whose name matches this and
+   * take each card from it by Pokémon name. The slot keeps our own id, so your marks never move.
+   */
+  findSetByName?: RegExp;
 }
 
 const mep = (n: number, name: string, source: string): SetPromo => ({
@@ -25,9 +32,43 @@ const mep = (n: number, name: string, source: string): SetPromo => ({
   source,
 });
 
-export const SET_PROMOS: Record<string, SetPromoList> = {
+// 30th Anniversary First Partner Illustration Collections: the three starters of each of the 9 regions, released in
+// three series in 2026. Not in any card database yet, and published numbering varies, so they're listed in region
+// order with our own ids. Sources: StatLineTCG, TCGradar, Elite Fourum.
+const FP_SERIES: Record<string, string> = {
+  Kanto: 'Series 1', Sinnoh: 'Series 1', Alola: 'Series 1',
+  Johto: 'Series 2', Unova: 'Series 2', Galar: 'Series 2',
+  Hoenn: 'Series 3', Kalos: 'Series 3', Paldea: 'Series 3',
+};
+const FP_STARTERS: [string, string[]][] = [
+  ['Kanto', ['Bulbasaur', 'Charmander', 'Squirtle']],
+  ['Johto', ['Chikorita', 'Cyndaquil', 'Totodile']],
+  ['Hoenn', ['Treecko', 'Torchic', 'Mudkip']],
+  ['Sinnoh', ['Turtwig', 'Chimchar', 'Piplup']],
+  ['Unova', ['Snivy', 'Tepig', 'Oshawott']],
+  ['Kalos', ['Chespin', 'Fennekin', 'Froakie']],
+  ['Alola', ['Rowlet', 'Litten', 'Popplio']],
+  ['Galar', ['Grookey', 'Scorbunny', 'Sobble']],
+  ['Paldea', ['Sprigatito', 'Fuecoco', 'Quaxly']],
+];
+const FIRST_PARTNERS: SetPromoList = {
+  fromSet: 'First Partner Illustration Collection',
+  findSetByName: /first partner/i,
+  promos: FP_STARTERS.flatMap(([region, names], r) =>
+    names.map((name, i) => ({
+      cardId: `fp30-${name.toLowerCase()}`,
+      // Our own order (Kanto → Paldea) until a card database publishes the real numbers.
+      number: `FP${String(r * 3 + i + 1).padStart(2, '0')}`,
+      name,
+      label: `First Partner · ${region}`,
+      source: `30th Anniversary First Partner Illustration Collection (${FP_SERIES[region]}, ${region})`,
+    })),
+  ),
+};
+
+export const SET_PROMOS: Record<string, SetPromoList[]> = {
   // Sources: Bulbapedia "MEP Black Star Promos", tcgscreener 30th Celebration card list, pokedexia.
-  '30th': {
+  '30th': [{
     fromSet: 'MEP Black Star Promos',
     promos: [
       mep(94, 'Alolan Exeggutor', '30th Celebration poster / sticker collection promo'),
@@ -49,8 +90,9 @@ export const SET_PROMOS: Record<string, SetPromoList> = {
       mep(110, 'Umbreon ex', '30th Celebration Ultra-Premium Collection (Night) promo'),
     ],
   },
+  FIRST_PARTNERS],
   // Sources: Bulbapedia "MEP Black Star Promos", Collector's Edge Delta Reign Build & Battle guide, Vaultify set guide.
-  me06: {
+  me06: [{
     fromSet: 'MEP Black Star Promos',
     promos: [
       mep(111, 'Masquerain', 'Delta Reign Build & Battle Box (prerelease) promo'),
@@ -61,10 +103,10 @@ export const SET_PROMOS: Record<string, SetPromoList> = {
       mep(116, 'Seel', 'Delta Reign three-pack blister promo'),
       mep(117, 'Kyogre', 'Delta Reign Elite Trainer Box promo'),
     ],
-  },
+  }],
 };
 
 /** card id -> set it's attached to (used to keep your marks when a placeholder becomes a real card) */
 export const PROMO_HOME: Record<string, string> = Object.fromEntries(
-  Object.entries(SET_PROMOS).flatMap(([setId, l]) => l.promos.map((p) => [p.cardId, setId])),
+  Object.entries(SET_PROMOS).flatMap(([setId, lists]) => lists.flatMap((l) => l.promos.map((p) => [p.cardId, setId]))),
 );

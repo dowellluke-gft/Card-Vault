@@ -1,4 +1,4 @@
-// Nightly job: collects every set's sealed products (booster boxes, ETBs, bundles, collections, tins…) with
+// Nightly job: collects every set's sealed products and single-card prices (booster boxes, ETBs, bundles, collections, tins…) with
 // TCGplayer market prices from TCGCSV (a free daily copy of TCGplayer's catalog), and writes them as static
 // files the app loads: public/data/sealed/<setId>.json and public/data/sealed/index.json.
 //
@@ -8,6 +8,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const TCGCSV = 'https://tcgcsv.com/tcgplayer/3'; // 3 = Pokémon (English)
 const OUT = new URL('../public/data/sealed/', import.meta.url);
+// Single-card TCGplayer prices, used by the app to fill cards the card databases have no price for.
+const PRICES_OUT = new URL('../public/data/prices/', import.meta.url);
 
 // Sets whose TCGplayer listing is named too differently to match automatically: TCGdex set id -> TCGplayer group id.
 const GROUP_IDS = {
@@ -90,11 +92,28 @@ async function main() {
 
   const index = { updatedAt: new Date().toISOString(), source: 'TCGplayer via TCGCSV', sets: {} };
   const bySet = new Map();
+  const cardPrices = new Map();
   await pool([...groupFor], 4, async ([setId, g]) => {
     const [products, prices] = await Promise.all([get(`${TCGCSV}/${g.groupId}/products`), get(`${TCGCSV}/${g.groupId}/prices`)]);
     if (!products) return;
     const priceOf = new Map();
-    for (const p of prices?.results ?? []) if (p.marketPrice != null || p.midPrice != null) priceOf.set(p.productId, p.marketPrice ?? p.midPrice);
+    const bySubType = new Map();
+    for (const p of prices?.results ?? []) {
+      const val = p.marketPrice ?? p.midPrice;
+      if (val == null) continue;
+      priceOf.set(p.productId, val);
+      bySubType.set(p.productId, { ...(bySubType.get(p.productId) ?? {}), [p.subTypeName]: val });
+    }
+    // Single cards, keyed by card number without leading zeros or "/total" (e.g. "55", "tg1", "sv12").
+    const cards = {};
+    for (const p of products.results) {
+      if (isSealed(p)) continue;
+      const number = (p.extendedData ?? []).find((e) => e.name === 'Number')?.value ?? '';
+      const key = number.split('/')[0].trim().replace(/^([a-z]*)0+(?=\d)/i, '$1').toLowerCase();
+      if (!key) continue;
+      (cards[key] ??= []).push({ id: p.productId, name: p.name, prices: bySubType.get(p.productId) ?? {} });
+    }
+    cardPrices.set(setId, cards);
     const sealed = products.results.filter(isSealed).map((p) => ({
       id: p.productId,
       name: p.name,
@@ -114,7 +133,13 @@ async function main() {
     await writeFile(new URL(`${encodeURIComponent(setId)}.json`, OUT), JSON.stringify({ setId, updatedAt: index.updatedAt, products }));
   }
   await writeFile(new URL('index.json', OUT), JSON.stringify(index));
+  await mkdir(PRICES_OUT, { recursive: true });
+  for (const [setId, cards] of cardPrices) {
+    await writeFile(new URL(`${encodeURIComponent(setId)}.json`, PRICES_OUT), JSON.stringify({ setId, updatedAt: index.updatedAt, cards }));
+  }
+  await writeFile(new URL('index.json', PRICES_OUT), JSON.stringify({ updatedAt: index.updatedAt, sets: [...cardPrices.keys()] }));
   const unmatched = sets.filter((s) => !groupFor.has(s.id)).map((s) => `${s.id} (${s.name})`);
+  console.log(`Card prices: ${cardPrices.size} sets, ${[...cardPrices.values()].reduce((a, c) => a + Object.values(c).flat().length, 0)} cards.`);
   console.log(`Sealed products: ${Object.keys(index.sets).length} sets, ${[...bySet.values()].reduce((a, p) => a + p.length, 0)} products.`);
   console.log(`Sets without a TCGplayer match (${unmatched.length}): ${unmatched.join(', ')}`);
 }

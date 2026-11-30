@@ -74,7 +74,7 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
           </table>
           <div className="muted small" style={{ marginTop: 4 }}>
             {slot.price != null
-              ? `Price for ${slot.variantLabel}: updated ${dateLabel(slot.priceDate)}${slot.priceSource === 'pokemontcg' ? ' (via pokemontcg.io — may be less current)' : ''}.`
+              ? `Price for ${slot.variantLabel}: updated ${dateLabel(slot.priceDate)}${slot.priceSource === 'pokemontcg' ? ' (via pokemontcg.io — may be less current)' : slot.priceSource === 'tcgplayer' ? ' (from TCGplayer’s daily price data)' : ''}.`
               : 'No market price is published for this variant yet.'}
           </div>
 

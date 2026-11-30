@@ -43,7 +43,7 @@ export interface Slot {
   image?: string;
   /** TCGplayer market price in USD, or null when unknown. */
   price: number | null;
-  priceSource?: 'tcgdex' | 'pokemontcg';
+  priceSource?: 'tcgdex' | 'tcgplayer' | 'pokemontcg';
   priceDate?: string;
   tcgplayerProductId?: number;
   /** A promo version that belongs with this set (e.g. stamped promo), or any card in a promo set. */

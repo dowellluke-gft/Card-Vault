@@ -4,12 +4,13 @@ import { mapPool } from './http';
 import { fillMissingPrices } from './pokemontcg';
 import { buildSlots, sortSlots } from './buildSlots';
 import { logoImage, td, withTcgplayerImages } from './tcgdex';
+import { fillFromTcgplayer } from './tcgplayerPrices';
 import type { SetData, SetSummary, Slot } from './types';
 import { SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
 import { HttpError } from './http';
 
-export const SET_SCHEMA = 11;
+export const SET_SCHEMA = 12;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -62,6 +63,8 @@ async function loadPart(
   let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet, setWide) : reused.get(briefs[i].id) ?? []));
   if (!isPromoSet) slots = addMissingReverseHolos(slots);
   // Prices are matched by card number, so each part is gap-filled against its own set.
+  // Gaps are filled from TCGplayer's own daily data first, then pokemontcg.io (which can lag).
+  await fillFromTcgplayer(set.id, slots);
   await fillMissingPrices(set.id, set.name, slots, set.cardCount?.total ?? briefs.length);
   withTcgplayerImages(slots);
   if (subset) {
@@ -161,6 +164,7 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
     try {
       const card = await td.card(p.cardId);
       const built = buildSlots(card, true).map(tag);
+      await fillFromTcgplayer(card.set?.id ?? promoSetId(p.cardId), built);
       await fillMissingPrices(card.set?.id ?? '', card.set?.name ?? list.fromSet, built);
       withTcgplayerImages(built);
       return built;
@@ -168,7 +172,7 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
       // Temporary failure: keep what we had last time.
       const prev = previous?.slots.filter((x) => x.cardId === p.cardId);
       if (!(e instanceof HttpError && e.status === 404) && prev?.length) return prev;
-      return [
+      const placeholder = [
         tag({
           key: `${p.cardId}|pending`,
           cardId: p.cardId,
@@ -183,10 +187,16 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
           placeholder: true,
         }),
       ];
+      // Not in the card database yet — TCGplayer may already list it (price + product photo).
+      await fillFromTcgplayer(promoSetId(p.cardId), placeholder);
+      return withTcgplayerImages(placeholder);
     }
   });
   return parts.flat();
 }
+
+/** "mep-111" -> "mep" */
+const promoSetId = (cardId: string) => cardId.replace(/-[^-]+$/, '');
 
 /**
  * The database sometimes lists a brand-new card without its reverse holo (it learns printings from price

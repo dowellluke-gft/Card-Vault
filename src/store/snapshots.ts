@@ -1,7 +1,8 @@
 // Value history: one snapshot per set per day, taken whenever prices are refreshed.
 import type { SetData } from '../data/types';
 import { addSnapshot, getState, setCollectionOf, startedSetIds } from './collection';
-import { ALL, computeStats } from './stats';
+import { ALL, computeStats, sealedStats } from './stats';
+import { getSealedFromMemory } from '../data/sealed';
 import type { Snapshot } from './types';
 
 export function recordSnapshot(data: SetData) {
@@ -12,6 +13,7 @@ export function recordSnapshot(data: SetData) {
     at: Date.now(),
     setId: data.id,
     valueOwned: round(st.valueOwned),
+    sealedValue: round(sealedStats(sc, getSealedFromMemory(data.id)?.products).value),
     completeValue: round(st.completeValue),
     costToComplete: round(st.costToComplete),
     ownedCount: st.ownedCount,
@@ -40,7 +42,7 @@ export function valueHistory(snapshots: Snapshot[], setId: string | null): Histo
   let i = 0;
   for (const day of days) {
     while (i < relevant.length && dayKey(relevant[i].at) <= day) {
-      latest.set(relevant[i].setId, relevant[i].valueOwned);
+      latest.set(relevant[i].setId, relevant[i].valueOwned + (relevant[i].sealedValue ?? 0));
       i++;
     }
     out.push({ at: day, value: round([...latest.values()].reduce((a, b) => a + b, 0)) });

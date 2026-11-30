@@ -12,6 +12,7 @@ import {
   type Expense,
   type Layout,
   type BinderOrder,
+  type CustomSealed,
   type SetCollection,
   type Snapshot,
 } from './types';
@@ -260,9 +261,10 @@ export function replaceCollection(next: CollectionState) {
   return flush();
 }
 
+/** Sets you've started: any card marked, or any sealed product owned. */
 export function startedSetIds(s: CollectionState): string[] {
   return Object.entries(s.sets)
-    .filter(([, sc]) => Object.values(sc.owned).some((m) => Object.keys(m).length > 0))
+    .filter(([, sc]) => Object.values(sc.owned).some((m) => Object.keys(m).length > 0) || hasSealed(sc))
     .map(([id]) => id);
 }
 
@@ -346,4 +348,35 @@ export function migrateSlotKeys(setId: string, validKeys: Set<string>, setWideSt
 /** Your order for the groups at the back of a set's binder. */
 export function setGroupOrder(setId: string, order: string[]) {
   updateSet(setId, (sc) => ({ ...sc, groupOrder: order }));
+}
+
+// ---------- Sealed products ----------
+
+export function setSealedQty(setId: string, productId: string, qty: number) {
+  updateSet(setId, (sc) => {
+    const sealed = { ...(sc.sealed ?? {}) };
+    const q = Math.max(0, Math.min(9999, Math.round(qty || 0)));
+    if (q) sealed[productId] = q;
+    else delete sealed[productId];
+    return { ...sc, sealed };
+  });
+}
+
+export function addCustomSealed(setId: string, item: Omit<CustomSealed, 'id'>) {
+  updateSet(setId, (sc) => ({ ...sc, sealedCustom: [...(sc.sealedCustom ?? []), { ...item, id: `cs-${uid()}` }] }));
+}
+
+export function updateCustomSealed(setId: string, id: string, patch: Partial<Omit<CustomSealed, 'id'>>) {
+  updateSet(setId, (sc) => ({
+    ...sc,
+    sealedCustom: (sc.sealedCustom ?? []).map((x) => (x.id === id ? { ...x, ...patch } : x)),
+  }));
+}
+
+export function removeCustomSealed(setId: string, id: string) {
+  updateSet(setId, (sc) => ({ ...sc, sealedCustom: (sc.sealedCustom ?? []).filter((x) => x.id !== id) }));
+}
+
+export function hasSealed(sc: SetCollection) {
+  return Object.values(sc.sealed ?? {}).some((q) => q > 0) || (sc.sealedCustom ?? []).some((x) => x.qty > 0);
 }

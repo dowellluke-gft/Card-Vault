@@ -4,7 +4,8 @@ import { useCachedSets } from '../lib/useSetData';
 import { href } from '../lib/router';
 import { money, pct, year } from '../lib/format';
 import { setCollectionOf, startedSetIds, useCollection } from '../store/collection';
-import { ALL, computeStats } from '../store/stats';
+import { ALL, computeStats, sealedStats } from '../store/stats';
+import { useSealedMany } from '../lib/useSealed';
 import type { SetSummary } from '../data/types';
 import { SUBSETS, SUBSET_PARENT } from '../data/subsets';
 import { SearchIcon } from './Icons';
@@ -19,6 +20,7 @@ export function Library() {
   const startedKey = started.join(',');
   const startedIds = useMemo(() => new Set(startedKey.split(',')), [startedKey]);
   const cached = useCachedSets(started);
+  const sealedMap = useSealedMany(started);
 
   const groups = useMemo(() => {
     if (!catalog) return [];
@@ -102,6 +104,9 @@ export function Library() {
                         <div className="kv"><span className="muted">{st.ownedCount} / {st.totalCount}{sc.copies.length > 1 ? ` · ${sc.copies.length} copies` : ''}</span><b>{pct(st.pct)}</b></div>
                         <div className="kv"><span className="muted">Value owned</span><b>{money(st.valueOwned)}</b></div>
                         <div className="kv"><span className="muted">Cost to complete</span><b>{money(st.costToComplete)}</b></div>
+                        {sealedMap[s.id] !== undefined && sealedStats(sc, sealedMap[s.id]?.products).items > 0 && (
+                          <div className="kv"><span className="muted">Sealed</span><b>{money(sealedStats(sc, sealedMap[s.id]?.products).value)}</b></div>
+                        )}
                       </>
                     ) : (
                       <span className="muted small">Open to load prices</span>

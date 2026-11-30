@@ -4,7 +4,8 @@ import { money, pct } from '../lib/format';
 import { refreshSetPrices } from '../lib/useSetData';
 import { useCatalog } from '../lib/useCatalog';
 import { setCollectionOf, useCollection } from '../store/collection';
-import { ALL, computeStats, spentFor } from '../store/stats';
+import { ALL, computeStats, sealedStats, spentFor } from '../store/stats';
+import { useSealedMany } from '../lib/useSealed';
 import { valueHistory } from '../store/snapshots';
 import { AddExpenseModal, ExpenseList, GainLoss } from './Expenses';
 import { ValueChart } from './ValueChart';
@@ -19,8 +20,14 @@ export function HomeSummary({ setIds, cached }: { setIds: string[]; cached: Reco
   const [listOpen, setListOpen] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
   const [refreshing, setRefreshing] = useState<string | null>(null);
+  const sealedMap = useSealedMany(setIds);
 
-  let owned = 0, total = 0, value = 0, toComplete = 0, complete = 0;
+  let owned = 0, total = 0, value = 0, toComplete = 0, complete = 0, sealedValue = 0, sealedItems = 0;
+  for (const id of setIds) {
+    const ss = sealedStats(setCollectionOf(collection, id), sealedMap[id]?.products);
+    sealedValue += ss.value;
+    sealedItems += ss.items;
+  }
   for (const id of setIds) {
     const d = cached[id];
     if (!d) continue;
@@ -44,7 +51,8 @@ export function HomeSummary({ setIds, cached }: { setIds: string[]; cached: Reco
   const setNames = Object.fromEntries((catalog?.sets ?? []).map((s) => [s.id, s.name]));
   const history = valueHistory(collection.snapshots, null);
   const today = new Date(new Date().toDateString()).getTime();
-  const withToday = [...history.filter((p) => p.at !== today), { at: today, value: Math.round(value * 100) / 100 }];
+  const holdings = value + sealedValue;
+  const withToday = [...history.filter((p) => p.at !== today), { at: today, value: Math.round(holdings * 100) / 100 }];
 
   const refreshAll = async () => {
     const sums = setIds.map((id) => catalog?.sets.find((s) => s.id === id)).filter((s): s is NonNullable<typeof s> => !!s);
@@ -72,7 +80,10 @@ export function HomeSummary({ setIds, cached }: { setIds: string[]; cached: Reco
         <div className="stat"><span className="lbl">Value owned</span><span className="val">{money(value)}</span><span className="sub">market value</span></div>
         <div className="stat"><span className="lbl">Cost to complete</span><span className="val">{money(toComplete)}</span><span className="sub">every copy of every started set</span></div>
         <div className="stat"><span className="lbl">Complete value</span><span className="val">{money(complete)}</span><span className="sub">all started sets, all copies</span></div>
-        <GainLoss spent={spent} value={value} listOpen={listOpen} onToggleList={() => setListOpen(!listOpen)} />
+        {sealedItems > 0 && (
+          <div className="stat"><span className="lbl">Sealed value</span><span className="val">{money(sealedValue)}</span><span className="sub">{sealedItems} sealed {sealedItems === 1 ? 'item' : 'items'}</span></div>
+        )}
+        <GainLoss spent={spent} value={holdings} listOpen={listOpen} onToggleList={() => setListOpen(!listOpen)} />
       </div>
       {listOpen && <div className="inset"><ExpenseList expenses={collection.expenses} setNames={setNames} /></div>}
       <div className="row summary-foot">

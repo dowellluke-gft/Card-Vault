@@ -8,6 +8,8 @@ import { LAYOUTS, type BinderOrder, type Layout } from '../store/types';
 import { backGroups, binderSlots } from '../store/binderSlots';
 import { BackOfBinderModal } from './BackOfBinderModal';
 import { AddCardsModal } from './AddCardsModal';
+import { SealedPanel } from './SealedPanel';
+import { useSealed } from '../lib/useSealed';
 import { ALL, ownedCountFor, type CopyView } from '../store/stats';
 import type { Slot } from '../data/types';
 import { BackIcon, SearchIcon } from './Icons';
@@ -61,6 +63,8 @@ export function Binder({ setId }: { setId: string }) {
   const view: CopyView = viewRaw === ALL ? (sc.copies.length > 1 ? ALL : sc.copies[0].id) : sc.copies.some((c) => c.id === viewRaw) ? viewRaw : sc.copies[0].id;
   const [show, setShow] = useSessionState<Show>(`cv:show:${setId}`, 'all');
   const [sort, setSort] = useSessionState<Sort>(`cv:sort:${setId}`, 'set');
+  const [tab, setTab] = useSessionState<'cards' | 'sealed'>(`cv:tab:${setId}`, 'cards');
+  const sealed = useSealed(setId);
   const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('');
   const [variant, setVariant] = useState('');
@@ -170,8 +174,21 @@ export function Binder({ setId }: { setId: string }) {
 
       {data && (
         <>
-          <SummaryBar setId={setId} data={data} sc={sc} view={view} setState={setState} />
+          <SummaryBar setId={setId} data={data} sc={sc} view={view} setState={setState} sealed={sealed} />
 
+          <div className="seg view-tabs" role="tablist" aria-label="Cards or sealed products">
+            <button role="tab" aria-selected={tab === 'cards'} className={tab === 'cards' ? 'on' : ''} onClick={() => setTab('cards')}>
+              Cards
+            </button>
+            <button role="tab" aria-selected={tab === 'sealed'} className={tab === 'sealed' ? 'on' : ''} onClick={() => setTab('sealed')}>
+              Sealed products{sealed?.products.length ? ` (${sealed.products.length})` : ''}
+            </button>
+          </div>
+
+          {tab === 'sealed' ? (
+            <SealedPanel setId={setId} setName={summary.name} sc={sc} data={sealed} />
+          ) : (
+          <>
           <div className="toolbar card">
             <div className="seg" role="group" aria-label="Show cards">
               <button className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>All cards</button>
@@ -286,6 +303,8 @@ export function Binder({ setId }: { setId: string }) {
                 {show === 'missing' ? '🎉 Nothing missing here — this view is complete!' : show === 'have' ? 'No cards marked yet in this view.' : 'No cards match these filters.'}
               </div>
             </div>
+          )}
+          </>
           )}
         </>
       )}

@@ -44,12 +44,15 @@ export function normalize(raw: unknown): CollectionState {
   const sets: CollectionState['sets'] = {};
   for (const [id, s] of Object.entries(r.sets ?? {})) {
     if (!s || !Array.isArray(s.copies) || !s.copies.length) continue;
+    // (older backups have no sealed products — that's fine)
     sets[id] = {
       copies: s.copies.filter((c) => c && c.id).map((c) => ({ id: String(c.id), name: String(c.name ?? 'Copy') })),
       owned: s.owned ?? {},
       extras: s.extras ?? {},
       added: Array.isArray(s.added) ? s.added.filter((x) => x && typeof x.key === 'string') : undefined,
       groupOrder: Array.isArray(s.groupOrder) ? s.groupOrder.filter((x) => typeof x === 'string') : undefined,
+      sealed: s.sealed && typeof s.sealed === 'object' ? s.sealed : undefined,
+      sealedCustom: Array.isArray(s.sealedCustom) ? s.sealedCustom.filter((x) => x && x.id && x.name) : undefined,
       updatedAt: s.updatedAt ?? Date.now(),
     };
   }

@@ -4,7 +4,8 @@ import type { SetLoadState } from '../lib/useSetData';
 import { dateLabel, money, pct } from '../lib/format';
 import { useCollection } from '../store/collection';
 import type { SetCollection } from '../store/types';
-import { ALL, computeStats, spentFor, type CopyView } from '../store/stats';
+import { ALL, computeStats, sealedStats, spentFor, type CopyView } from '../store/stats';
+import type { SealedData } from '../data/sealed';
 import { valueHistory } from '../store/snapshots';
 import { AddExpenseModal, ExpenseList, GainLoss } from './Expenses';
 import { ValueChart } from './ValueChart';
@@ -13,20 +14,37 @@ import { PlusIcon, RefreshIcon } from './Icons';
 export const SERIES_VALUE = '#257de0';
 export const SERIES_SPENT = '#f47230';
 
-export function SummaryBar({ setId, data, sc, view, setState }: { setId: string; data: SetData; sc: SetCollection; view: CopyView; setState: SetLoadState }) {
+export function SummaryBar({
+  setId,
+  data,
+  sc,
+  view,
+  setState,
+  sealed,
+}: {
+  setId: string;
+  data: SetData;
+  sc: SetCollection;
+  view: CopyView;
+  setState: SetLoadState;
+  sealed?: SealedData | null;
+}) {
   const collection = useCollection();
   const [adding, setAdding] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
   const st = computeStats(data, sc, view);
   const all = view === ALL ? st : computeStats(data, sc, ALL);
+  const sealedSt = sealedStats(sc, sealed?.products);
+  // What you hold in this set: every copy's cards (+ extras) plus sealed products.
+  const holdings = all.valueOwned + sealedSt.value;
   const expenses = collection.expenses.filter((e) => e.setId === setId);
   const spent = spentFor(collection.expenses, setId);
   const multi = sc.copies.length > 1;
 
   const history = valueHistory(collection.snapshots, setId);
   const today = new Date(new Date().toDateString()).getTime();
-  const withToday = [...history.filter((p) => p.at !== today), { at: today, value: Math.round(all.valueOwned * 100) / 100 }];
+  const withToday = [...history.filter((p) => p.at !== today), { at: today, value: Math.round(holdings * 100) / 100 }];
   const spentSeries = spentOverTime(expenses, withToday.map((p) => p.at));
 
   return (
@@ -55,7 +73,14 @@ export function SummaryBar({ setId, data, sc, view, setState }: { setId: string;
           <span className="val">{money(st.completeValue)}</span>
           <span className="sub">{view === ALL && multi ? `× ${sc.copies.length} copies` : 'every slot filled'}</span>
         </div>
-        <GainLoss spent={spent} value={all.valueOwned} listOpen={listOpen} onToggleList={() => setListOpen(!listOpen)} />
+        {sealedSt.items > 0 && (
+          <div className="stat">
+            <span className="lbl">Sealed value</span>
+            <span className="val">{money(sealedSt.value)}</span>
+            <span className="sub">{sealedSt.items} sealed {sealedSt.items === 1 ? 'item' : 'items'}{sealedSt.unpriced ? ` (${sealedSt.unpriced} unpriced)` : ''}</span>
+          </div>
+        )}
+        <GainLoss spent={spent} value={holdings} listOpen={listOpen} onToggleList={() => setListOpen(!listOpen)} />
       </div>
 
       {listOpen && (
@@ -93,9 +118,12 @@ export function SummaryBar({ setId, data, sc, view, setState }: { setId: string;
           Click <b>Refresh prices</b> to fix.
         </div>
       )}
-      {view !== ALL && multi && (
-        <div className="muted small">Gain/loss compares this set's expenses with the value of all copies you hold.</div>
-      )}
+      {(view !== ALL && multi) || sealedSt.items > 0 ? (
+        <div className="muted small">
+          Gain/loss compares this set's expenses with everything you hold for it{multi ? ' (all copies' : ' (cards'}
+          {sealedSt.items > 0 ? ' plus sealed products)' : ')'}.
+        </div>
+      ) : null}
 
       {chartOpen && (
         <div className="inset">

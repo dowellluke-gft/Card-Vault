@@ -23,7 +23,13 @@ export function exportJson(state: CollectionState, setNames: Record<string, stri
 
 const CSV_HEADER = ['Record', 'Set ID', 'Set name', 'Copy ID', 'Copy name', 'Card ID', 'Number', 'Card name', 'Variant key', 'Variant', 'Condition', 'Quantity', 'Date', 'Amount', 'Note'];
 
-export function exportCsv(state: CollectionState, setNames: Record<string, string>, setData: Record<string, SetData>): string {
+export function exportCsv(
+  state: CollectionState,
+  setNames: Record<string, string>,
+  setData: Record<string, SetData>,
+  /** setId -> TCGplayer product id -> product name, for readable sealed rows */
+  sealedNames?: Record<string, Record<string, string>>,
+): string {
   const rows: (string | number | null)[][] = [CSV_HEADER];
   const slotInfo = (setId: string, key: string) =>
     setData[setId]?.slots.find((s) => s.key === key) ?? state.sets[setId]?.added?.find((s) => s.key === key);
@@ -36,6 +42,12 @@ export function exportCsv(state: CollectionState, setNames: Record<string, strin
         const s = slotInfo(setId, key);
         rows.push(['card', setId, name, c.id, c.name, cardId, s?.localId ?? cardId.split('-').pop() ?? '', s?.name ?? '', variantKey, s?.variantLabel ?? '', entry.c ?? '', 1, '', '', '']);
       }
+    }
+    for (const [pid, qty] of Object.entries(sc.sealed ?? {})) {
+      if (qty) rows.push(['sealed', setId, name, '', '', pid, '', sealedNames?.[setId]?.[pid] ?? '', '', '', '', qty, '', '', '']);
+    }
+    for (const c of sc.sealedCustom ?? []) {
+      rows.push(['sealed', setId, name, '', '', c.id, '', c.name, '', '', '', c.qty, '', c.price, 'custom']);
     }
     for (const a of sc.added ?? []) {
       rows.push(['added', setId, name, '', '', a.cardId, a.localId, a.name, a.variantKey, a.variantLabel, '', '', '', a.price, a.custom ? `custom|${a.rarity}` : `from|${a.addedFrom ?? ''}|${a.rarity}`]);
@@ -113,6 +125,17 @@ function fromCsv(text: string): CollectionState {
       const sc = state.sets[setId];
       const cond = get(r, 'Condition').toUpperCase() as Condition;
       sc.owned[c.id] = { ...(sc.owned[c.id] ?? {}), [key]: CONDITIONS.includes(cond) ? { c: cond } : {} };
+    } else if (kind === 'sealed') {
+      const pid = get(r, 'Card ID');
+      const qty = Math.round(Number(get(r, 'Quantity')));
+      if (!pid || !(qty >= 0)) continue;
+      const sc = ensureSet(setId);
+      if (get(r, 'Note') === 'custom') {
+        const price = Number(get(r, 'Amount'));
+        (sc.sealedCustom ??= []).push({ id: pid, name: get(r, 'Card name') || 'Sealed product', price: get(r, 'Amount') && Number.isFinite(price) ? price : null, qty });
+      } else if (qty > 0) {
+        (sc.sealed ??= {})[pid] = qty;
+      }
     } else if (kind === 'added') {
       const cardId = get(r, 'Card ID');
       if (!cardId) continue;
@@ -150,18 +173,21 @@ export interface BackupSummary {
   cards: number;
   copies: number;
   extras: number;
+  sealed: number;
   expenses: number;
   spent: number;
 }
 
 export function summarize(s: CollectionState): BackupSummary {
-  let cards = 0, copies = 0, extras = 0;
+  let cards = 0, copies = 0, extras = 0, sealed = 0;
   for (const sc of Object.values(s.sets)) {
+    for (const q of Object.values(sc.sealed ?? {})) sealed += q;
+    for (const c of sc.sealedCustom ?? []) sealed += c.qty;
     copies += sc.copies.length;
     for (const m of Object.values(sc.owned)) cards += Object.keys(m).length;
     for (const q of Object.values(sc.extras)) extras += q;
   }
-  return { sets: Object.keys(s.sets).length, cards, copies, extras, expenses: s.expenses.length, spent: s.expenses.reduce((a, e) => a + e.amount, 0) };
+  return { sets: Object.keys(s.sets).length, cards, copies, extras, sealed, expenses: s.expenses.length, spent: s.expenses.reduce((a, e) => a + e.amount, 0) };
 }
 
 /**
@@ -181,6 +207,13 @@ export function mergeCollections(current: CollectionState, incoming: CollectionS
       cur.owned[target.id] = { ...(inc.owned[c.id] ?? {}), ...(cur.owned[target.id] ?? {}) };
     }
     for (const [k, q] of Object.entries(inc.extras)) cur.extras[k] = Math.max(cur.extras[k] ?? 0, q);
+    for (const [pid, q] of Object.entries(inc.sealed ?? {})) {
+      cur.sealed = { ...(cur.sealed ?? {}), [pid]: Math.max(cur.sealed?.[pid] ?? 0, q) };
+    }
+    if (inc.sealedCustom?.length) {
+      const have = new Set((cur.sealedCustom ?? []).map((x) => x.id));
+      cur.sealedCustom = [...(cur.sealedCustom ?? []), ...inc.sealedCustom.filter((x) => !have.has(x.id))];
+    }
     if (inc.added?.length) {
       const have = new Set((cur.added ?? []).map((s) => s.key));
       cur.added = [...(cur.added ?? []), ...inc.added.filter((s) => !have.has(s.key))];

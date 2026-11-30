@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useCatalog } from '../lib/useCatalog';
 import { getRemembered } from '../lib/useSetData';
 import { getCachedSet } from '../data/setData';
+import { loadSealed } from '../data/sealed';
 import { download } from '../lib/csv';
 import { money, todayISO } from '../lib/format';
 import { getState, replaceCollection, useStoreStatus } from '../store/collection';
@@ -28,7 +29,13 @@ export function BackupModal({ onClose }: { onClose: () => void }) {
       const d = getRemembered(id) ?? (await getCachedSet(id));
       if (d) data[id] = d;
     }
-    download(`card-vault-collection-${todayISO()}.csv`, exportCsv(state, setNames, data));
+    const sealedNames: Record<string, Record<string, string>> = {};
+    for (const id of Object.keys(state.sets)) {
+      if (!Object.keys(state.sets[id].sealed ?? {}).length) continue;
+      const sd = await loadSealed(id);
+      sealedNames[id] = Object.fromEntries((sd?.products ?? []).map((p) => [String(p.id), p.name]));
+    }
+    download(`card-vault-collection-${todayISO()}.csv`, exportCsv(state, setNames, data, sealedNames));
   };
 
   const onFile = async (f: File | undefined) => {
@@ -87,7 +94,7 @@ export function BackupModal({ onClose }: { onClose: () => void }) {
         <div className="inset" style={{ marginTop: 10 }}>
           <b>{pending.name}</b>
           <div className="small" style={{ margin: '6px 0 10px' }}>
-            {inc.sets} sets · {inc.copies} copies · {inc.cards.toLocaleString()} cards marked · {inc.extras} extras · {inc.expenses} expenses ({money(inc.spent)})
+            {inc.sets} sets · {inc.copies} copies · {inc.cards.toLocaleString()} cards marked · {inc.extras} extras · {inc.sealed} sealed · {inc.expenses} expenses ({money(inc.spent)})
           </div>
           <div className="row">
             <button className="btn primary" onClick={() => apply('merge')} title="Keep everything you have and add what's in the file">Merge with my collection</button>

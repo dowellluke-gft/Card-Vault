@@ -82,3 +82,25 @@ export function spentFor(expenses: Expense[], setId: string | null) {
 export function copiesNeeding(sc: SetCollection, slot: Slot) {
   return sc.copies.filter((c) => !sc.owned[c.id]?.[slot.key]);
 }
+
+/** Market value of the sealed products you own for a set, and how many items. */
+export function sealedStats(sc: SetCollection, products: { id: number; price: number | null }[] | null | undefined) {
+  let value = 0;
+  let items = 0;
+  let unpriced = 0;
+  const priceOf = new Map((products ?? []).map((p) => [String(p.id), p.price]));
+  for (const [id, qty] of Object.entries(sc.sealed ?? {})) {
+    if (!qty) continue;
+    items += qty;
+    const price = priceOf.get(id);
+    if (price == null) unpriced += qty;
+    else value += price * qty;
+  }
+  for (const c of sc.sealedCustom ?? []) {
+    if (!c.qty) continue;
+    items += c.qty;
+    if (c.price == null) unpriced += c.qty;
+    else value += c.price * c.qty;
+  }
+  return { value, items, unpriced };
+}

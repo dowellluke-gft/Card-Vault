@@ -1,9 +1,12 @@
 name: Publish Card Vault
 
-# Builds the app and publishes it to GitHub Pages every time code is pushed to main.
+# Builds the app and publishes it to GitHub Pages every time code is pushed to main,
+# and every night so sealed product prices stay current.
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '41 21 * * *' # daily, after TCGplayer's prices are refreshed (UTC)
   workflow_dispatch:
 
 permissions:
@@ -25,6 +28,8 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: Collect sealed products and prices
+        run: node scripts/build-sealed.mjs
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

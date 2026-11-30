@@ -35,7 +35,19 @@ export interface SetCollection {
   added?: Slot[];
   /** Your order for the groups at the back of the binder (subsets, promo lists, cards you added). */
   groupOrder?: string[];
+  /** Sealed products you own: TCGplayer product id -> quantity. */
+  sealed?: Record<string, number>;
+  /** Sealed products you added yourself (not in TCGplayer's list for this set). */
+  sealedCustom?: CustomSealed[];
   updatedAt: number;
+}
+
+export interface CustomSealed {
+  id: string;
+  name: string;
+  /** Your market value per item, or null if unknown. */
+  price: number | null;
+  qty: number;
 }
 
 export interface Expense {
@@ -57,6 +69,8 @@ export interface Snapshot {
   costToComplete: number;
   ownedCount: number;
   totalCount: number;
+  /** Market value of your sealed products for this set at the time. */
+  sealedValue?: number;
 }
 
 export type BinderOrder = 'card' | 'section';

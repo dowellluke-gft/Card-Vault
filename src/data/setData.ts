@@ -3,13 +3,13 @@ import { cacheGet, cacheSet } from './cache';
 import { mapPool } from './http';
 import { fillMissingPrices } from './pokemontcg';
 import { buildSlots, sortSlots } from './buildSlots';
-import { logoImage, td } from './tcgdex';
+import { logoImage, td, withTcgplayerImages } from './tcgdex';
 import type { SetData, SetSummary, Slot } from './types';
 import { SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
 import { HttpError } from './http';
 
-export const SET_SCHEMA = 9;
+export const SET_SCHEMA = 10;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -62,6 +62,7 @@ async function loadPart(
   let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet, setWide) : reused.get(briefs[i].id) ?? []));
   // Prices are matched by card number, so each part is gap-filled against its own set.
   await fillMissingPrices(set.id, set.name, slots, set.cardCount?.total ?? briefs.length);
+  withTcgplayerImages(slots);
   if (subset) {
     slots = slots.map((sl) =>
       sl.subset
@@ -160,6 +161,7 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
       const card = await td.card(p.cardId);
       const built = buildSlots(card, true).map(tag);
       await fillMissingPrices(card.set?.id ?? '', card.set?.name ?? list.fromSet, built);
+      withTcgplayerImages(built);
       return built;
     } catch (e) {
       // Temporary failure: keep what we had last time.

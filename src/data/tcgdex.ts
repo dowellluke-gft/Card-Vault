@@ -66,3 +66,15 @@ export const td = {
 export const cardImage = (base: string | undefined, quality: 'low' | 'high' = 'low') =>
   base ? `${base}/${quality}.webp` : undefined;
 export const logoImage = (base: string | undefined) => (base ? `${base}.webp` : undefined);
+
+/**
+ * Last resort when neither card database has a picture: TCGplayer's product photo for the card
+ * (we already know its TCGplayer product from the price data). Replaced by a database picture once one exists.
+ */
+export const tcgplayerImage = (productId: number | undefined) =>
+  productId ? `https://tcgplayer-cdn.tcgplayer.com/product/${productId}_200w.jpg` : undefined;
+
+export function withTcgplayerImages<T extends { image?: string; tcgplayerProductId?: number }>(slots: T[]): T[] {
+  for (const s of slots) if (!s.image) s.image = tcgplayerImage(s.tcgplayerProductId);
+  return slots;
+}

@@ -326,3 +326,8 @@ export function migrateSlotKeys(setId: string, validKeys: Set<string>, setWideSt
   }
   if (changed) updateSet(setId, (cur) => ({ ...cur, owned, extras }));
 }
+
+/** Your order for the groups at the back of a set's binder. */
+export function setGroupOrder(setId: string, order: string[]) {
+  updateSet(setId, (sc) => ({ ...sc, groupOrder: order }));
+}

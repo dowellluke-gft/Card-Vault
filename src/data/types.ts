@@ -59,6 +59,8 @@ export interface Slot {
   custom?: boolean;
   /** How this promo is obtained (for promos attached to a set). */
   promoSource?: string;
+  /** Which promo list it belongs to (a reorderable group at the back of the binder). */
+  promoGroup?: string;
   /** The card database doesn't have this card yet — number and name only, no picture or price. */
   placeholder?: boolean;
   /** Subset this card belongs to (e.g. Classic Collection, Trainer Gallery), shown after the main numbered cards. */

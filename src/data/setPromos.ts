@@ -16,6 +16,8 @@ export interface SetPromo {
 }
 
 export interface SetPromoList {
+  /** Name of this group of promos at the back of the binder (you can reorder groups). */
+  group: string;
   fromSet: string;
   promos: SetPromo[];
 }
@@ -59,6 +61,7 @@ export const RENAMED_CARDS: Record<string, string> = Object.fromEntries(
 export const SET_PROMOS: Record<string, SetPromoList[]> = {
   // Sources: Bulbapedia "MEP Black Star Promos", tcgscreener 30th Celebration card list, pokedexia.
   '30th': [{
+    group: '30th Celebration promos',
     fromSet: 'MEP Black Star Promos',
     promos: [
       mep(94, 'Alolan Exeggutor', '30th Celebration poster / sticker collection promo'),
@@ -80,9 +83,10 @@ export const SET_PROMOS: Record<string, SetPromoList[]> = {
       mep(110, 'Umbreon ex', '30th Celebration Ultra-Premium Collection (Night) promo'),
     ],
   },
-  { fromSet: 'MEP Black Star Promos', promos: FIRST_PARTNERS }],
+  { group: 'First Partner promos', fromSet: 'MEP Black Star Promos', promos: FIRST_PARTNERS }],
   // Sources: Bulbapedia "MEP Black Star Promos", Collector's Edge Delta Reign Build & Battle guide, Vaultify set guide.
   me06: [{
+    group: 'Delta Reign promos',
     fromSet: 'MEP Black Star Promos',
     promos: [
       mep(111, 'Masquerain', 'Delta Reign Build & Battle Box (prerelease) promo'),

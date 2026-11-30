@@ -5,7 +5,8 @@ import { href } from '../lib/router';
 import { year } from '../lib/format';
 import { applyExtraToCopy, setBinderOrder, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
 import { LAYOUTS, type BinderOrder, type Layout } from '../store/types';
-import { binderSlots } from '../store/binderSlots';
+import { backGroups, binderSlots } from '../store/binderSlots';
+import { BackOfBinderModal } from './BackOfBinderModal';
 import { AddCardsModal } from './AddCardsModal';
 import { ALL, ownedCountFor, type CopyView } from '../store/stats';
 import type { Slot } from '../data/types';
@@ -77,6 +78,8 @@ export function Binder({ setId }: { setId: string }) {
   const rarities = useMemo(() => [...new Set(all.map((s) => s.rarity))].sort(), [all]);
   const variants = useMemo(() => [...new Set(all.map((s) => s.variantLabel))].sort(), [all]);
   const [adding, setAdding] = useState(false);
+  const [arranging, setArranging] = useState(false);
+  const backGroupCount = useMemo(() => (data ? backGroups(data, sc).length : 0), [data, sc]);
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -195,6 +198,11 @@ export function Binder({ setId }: { setId: string }) {
               {variants.map((v) => <option key={v}>{v}</option>)}
             </select>
             <div className="spacer" />
+            {backGroupCount >= 2 && (
+              <button className="btn small" onClick={() => setArranging(true)} title="Put subsets and promo groups in the same order as your real binder">
+                Back of binder ({backGroupCount})
+              </button>
+            )}
             <button
               className="btn small ghost"
               onClick={() => setAdding(true)}
@@ -264,6 +272,7 @@ export function Binder({ setId }: { setId: string }) {
         </>
       )}
 
+      {arranging && data && <BackOfBinderModal setId={setId} data={data} sc={sc} order={order} onClose={() => setArranging(false)} />}
       {adding && <AddCardsModal setId={setId} setName={summary.name} seriesId={summary.seriesId} sc={sc} ownNames={new Set(data?.slots.map((s) => s.name) ?? [])} onClose={() => setAdding(false)} />}
       {manage && <ManageCopies setId={setId} sc={sc} onClose={() => setManage(false)} />}
       {panelSlot && (

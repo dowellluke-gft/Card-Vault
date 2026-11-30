@@ -9,7 +9,7 @@ import { SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
 import { HttpError } from './http';
 
-export const SET_SCHEMA = 7;
+export const SET_SCHEMA = 8;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -155,7 +155,7 @@ async function loadSetPromos(setId: string, previous: SetData | undefined): Prom
 
 async function loadPromoList(list: SetPromoList, previous: SetData | undefined): Promise<Slot[]> {
   const parts = await mapPool(list.promos, 4, async (p): Promise<Slot[]> => {
-    const tag = (sl: Slot): Slot => ({ ...sl, promo: true, section: 3, addedFrom: list.fromSet, promoSource: p.source });
+    const tag = (sl: Slot): Slot => ({ ...sl, promo: true, section: 3, addedFrom: list.fromSet, promoSource: p.source, promoGroup: list.group });
     try {
       const card = await td.card(p.cardId);
       const built = buildSlots(card, true).map(tag);

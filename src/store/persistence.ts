@@ -49,6 +49,7 @@ export function normalize(raw: unknown): CollectionState {
       owned: s.owned ?? {},
       extras: s.extras ?? {},
       added: Array.isArray(s.added) ? s.added.filter((x) => x && typeof x.key === 'string') : undefined,
+      groupOrder: Array.isArray(s.groupOrder) ? s.groupOrder.filter((x) => typeof x === 'string') : undefined,
       updatedAt: s.updatedAt ?? Date.now(),
     };
   }

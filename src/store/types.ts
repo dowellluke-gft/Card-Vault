@@ -33,6 +33,8 @@ export interface SetCollection {
   extras: Record<string, number>;
   /** Cards you added to this binder: promos from other sets, or cards typed in by hand. */
   added?: Slot[];
+  /** Your order for the groups at the back of the binder (subsets, promo lists, cards you added). */
+  groupOrder?: string[];
   updatedAt: number;
 }
 

@@ -175,6 +175,22 @@ export function setOwned(setId: string, copyId: string, slotKey: string, owned: 
   });
 }
 
+/** Marks (or clears) many cards in one or more copies at once — e.g. a whole binder page. Keeps conditions already set. */
+export function setOwnedMany(setId: string, copyIds: string[], slotKeys: string[], owned: boolean) {
+  updateSet(setId, (sc) => {
+    const next = { ...sc.owned };
+    for (const cid of copyIds) {
+      const copy = { ...(next[cid] ?? {}) };
+      for (const k of slotKeys) {
+        if (owned) copy[k] = copy[k] ?? {};
+        else delete copy[k];
+      }
+      next[cid] = copy;
+    }
+    return { ...sc, owned: next };
+  });
+}
+
 export function toggleOwned(setId: string, copyId: string, slotKey: string) {
   setOwned(setId, copyId, slotKey, !isOwned(setCollectionOf(state, setId), copyId, slotKey));
 }

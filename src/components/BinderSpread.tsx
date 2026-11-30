@@ -40,13 +40,15 @@ interface Props {
   renderPocket: (slot: Slot) => ReactNode;
   /** Shown on the inside front cover, opposite page 1. */
   cover?: ReactNode;
+  /** Optional control under each page (e.g. "mark the whole page"). */
+  pageAction?: (pageSlots: Slot[]) => ReactNode;
 }
 
 /**
  * Like a real binder: open it and page 1 lies on the right with the inside cover on the left;
  * after that, pages face each other 2–3, 4–5, … On a phone, one page at a time.
  */
-export function BinderSpread({ slots, layout, resetKey, renderPocket, cover }: Props) {
+export function BinderSpread({ slots, layout, resetKey, renderPocket, cover, pageAction }: Props) {
   const { cols, rows } = DIMS[layout];
   const perPage = cols * rows;
   const narrow = useNarrow();
@@ -149,7 +151,10 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket, cover }: P
                     <div key={`e${k}`} className="pocket empty" aria-hidden />
                   ))}
                 </div>
-                <div className="page-num">{blank ? 'Empty page' : `Page ${p + 1}`}</div>
+                <div className="page-foot">
+                  <span className="page-num">{blank ? 'Empty page' : `Page ${p + 1}`}</span>
+                  {!blank && items.length > 0 && pageAction?.(items)}
+                </div>
               </div>
             );
           }

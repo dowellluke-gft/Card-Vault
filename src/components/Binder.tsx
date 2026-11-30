@@ -3,7 +3,7 @@ import { useCatalog } from '../lib/useCatalog';
 import { useSetData } from '../lib/useSetData';
 import { href } from '../lib/router';
 import { year } from '../lib/format';
-import { applyExtraToCopy, setBinderOrder, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
+import { applyExtraToCopy, setOwnedMany, setBinderOrder, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
 import { LAYOUTS, type BinderOrder, type Layout } from '../store/types';
 import { backGroups, binderSlots } from '../store/binderSlots';
 import { BackOfBinderModal } from './BackOfBinderModal';
@@ -248,6 +248,24 @@ export function Binder({ setId }: { setId: string }) {
                   <div className="cover-sub">{order === 'section' ? 'Main set → reverse holos → patterns → promos' : 'Card by card, promos at the back'}</div>
                 </div>
               }
+              pageAction={(pageSlots) => {
+                const copyIds = view === ALL ? sc.copies.map((c) => c.id) : [view];
+                const allOwned = pageSlots.every((s) => copyIds.every((cid) => sc.owned[cid]?.[s.key]));
+                return (
+                  <button
+                    className={`page-toggle ${allOwned ? 'on' : ''}`}
+                    aria-pressed={allOwned}
+                    title={
+                      allOwned
+                        ? `Clear every card on this page${view === ALL ? ' in all copies' : ''}`
+                        : `Mark every card on this page as owned${view === ALL ? ' in all copies' : ''}`
+                    }
+                    onClick={() => setOwnedMany(setId, copyIds, pageSlots.map((s) => s.key), !allOwned)}
+                  >
+                    {allOwned ? '✓ Page complete' : 'Mark page'}
+                  </button>
+                );
+              }}
               renderPocket={(s) => (
                 <Pocket
                   slot={s}

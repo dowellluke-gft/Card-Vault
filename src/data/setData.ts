@@ -7,7 +7,6 @@ import { logoImage, td } from './tcgdex';
 import type { SetData, SetSummary, Slot } from './types';
 import { SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
-import { loadCachedCatalog } from './catalog';
 import { HttpError } from './http';
 
 export const SET_SCHEMA = 7;
@@ -155,30 +154,11 @@ async function loadSetPromos(setId: string, previous: SetData | undefined): Prom
 }
 
 async function loadPromoList(list: SetPromoList, previous: SetData | undefined): Promise<Slot[]> {
-  // Promos without a known database id: find their set by name (once a database adds it) and match by Pokémon name.
-  let byName: Map<string, string> | null = null;
-  if (list.findSetByName) {
-    try {
-      const cat = await loadCachedCatalog();
-      const found = cat?.sets.find((x) => list.findSetByName!.test(x.name));
-      if (found) {
-        const set = await td.set(found.id);
-        byName = new Map();
-        for (const c of set.cards ?? []) if (!byName.has(c.name.toLowerCase())) byName.set(c.name.toLowerCase(), c.id);
-      }
-    } catch {
-      byName = null;
-    }
-  }
   const parts = await mapPool(list.promos, 4, async (p): Promise<Slot[]> => {
     const tag = (sl: Slot): Slot => ({ ...sl, promo: true, section: 3, addedFrom: list.fromSet, promoSource: p.source });
-    const sourceId = list.findSetByName ? byName?.get(p.name.toLowerCase()) : p.cardId;
     try {
-      if (!sourceId) throw new HttpError(404, p.cardId);
-      const card = await td.card(sourceId);
-      let built = buildSlots(card, true).map(tag);
-      // Keep our own stable id for name-matched promos so your marks stay put.
-      if (sourceId !== p.cardId) built = built.map((b) => ({ ...b, cardId: p.cardId, key: `${p.cardId}|${b.variantKey}` }));
+      const card = await td.card(p.cardId);
+      const built = buildSlots(card, true).map(tag);
       await fillMissingPrices(card.set?.id ?? '', card.set?.name ?? list.fromSet, built);
       return built;
     } catch (e) {

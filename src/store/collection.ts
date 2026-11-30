@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { LocalStorageAdapter, type PersistenceAdapter } from './persistence';
 import type { Slot } from '../data/types';
+import { RENAMED_CARDS } from '../data/setPromos';
 import {
   emptyCollection,
   MAX_COPIES,
@@ -299,6 +300,7 @@ export function migrateSlotKeys(setId: string, validKeys: Set<string>, setWideSt
   const fix = (key: string) => {
     if (validKeys.has(key)) return key;
     const [card, variant] = key.split('|');
+    if (RENAMED_CARDS[card]) return firstKeyOfCard.get(RENAMED_CARDS[card]) ?? key;
     if (variant === 'pending') return firstKeyOfCard.get(card) ?? key;
     const stripped = `${card}|${variant.split('.').filter((p) => !setWideStamps.includes(p)).join('.')}`;
     return validKeys.has(stripped) ? stripped : key;

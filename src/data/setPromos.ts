@@ -18,11 +18,6 @@ export interface SetPromo {
 export interface SetPromoList {
   fromSet: string;
   promos: SetPromo[];
-  /**
-   * For promos no card database lists yet under a known id: look for a set whose name matches this and
-   * take each card from it by Pokémon name. The slot keeps our own id, so your marks never move.
-   */
-  findSetByName?: RegExp;
 }
 
 const mep = (n: number, name: string, source: string): SetPromo => ({
@@ -32,39 +27,34 @@ const mep = (n: number, name: string, source: string): SetPromo => ({
   source,
 });
 
-// 30th Anniversary First Partner Illustration Collections: the three starters of each of the 9 regions, released in
-// three series in 2026. Not in any card database yet, and published numbering varies, so they're listed in region
-// order with our own ids. Sources: StatLineTCG, TCGradar, Elite Fourum.
-const FP_SERIES: Record<string, string> = {
-  Kanto: 'Series 1', Sinnoh: 'Series 1', Alola: 'Series 1',
-  Johto: 'Series 2', Unova: 'Series 2', Galar: 'Series 2',
-  Hoenn: 'Series 3', Kalos: 'Series 3', Paldea: 'Series 3',
-};
-const FP_STARTERS: [string, string[]][] = [
-  ['Kanto', ['Bulbasaur', 'Charmander', 'Squirtle']],
-  ['Johto', ['Chikorita', 'Cyndaquil', 'Totodile']],
-  ['Hoenn', ['Treecko', 'Torchic', 'Mudkip']],
-  ['Sinnoh', ['Turtwig', 'Chimchar', 'Piplup']],
-  ['Unova', ['Snivy', 'Tepig', 'Oshawott']],
-  ['Kalos', ['Chespin', 'Fennekin', 'Froakie']],
-  ['Alola', ['Rowlet', 'Litten', 'Popplio']],
-  ['Galar', ['Grookey', 'Scorbunny', 'Sobble']],
-  ['Paldea', ['Sprigatito', 'Fuecoco', 'Quaxly']],
+// 30th Anniversary First Partner Illustration Collections: the three starters of every region, released in three
+// series during 2026 and numbered MEP 037–063 in series order. Sources: StatLineTCG, Bill's Archive, collector listings
+// (Bulbasaur 037 / Charmander 038 / Squirtle 039 confirmed from a real card).
+const FP_SERIES: [string, string, string[]][] = [
+  ['Series 1', 'Kanto', ['Bulbasaur', 'Charmander', 'Squirtle']],
+  ['Series 1', 'Sinnoh', ['Turtwig', 'Chimchar', 'Piplup']],
+  ['Series 1', 'Alola', ['Rowlet', 'Litten', 'Popplio']],
+  ['Series 2', 'Johto', ['Chikorita', 'Cyndaquil', 'Totodile']],
+  ['Series 2', 'Unova', ['Snivy', 'Tepig', 'Oshawott']],
+  ['Series 2', 'Galar', ['Grookey', 'Scorbunny', 'Sobble']],
+  ['Series 3', 'Hoenn', ['Treecko', 'Torchic', 'Mudkip']],
+  ['Series 3', 'Kalos', ['Chespin', 'Fennekin', 'Froakie']],
+  ['Series 3', 'Paldea', ['Sprigatito', 'Fuecoco', 'Quaxly']],
 ];
-const FIRST_PARTNERS: SetPromoList = {
-  fromSet: 'First Partner Illustration Collection',
-  findSetByName: /first partner/i,
-  promos: FP_STARTERS.flatMap(([region, names], r) =>
-    names.map((name, i) => ({
-      cardId: `fp30-${name.toLowerCase()}`,
-      // Our own order (Kanto → Paldea) until a card database publishes the real numbers.
-      number: `FP${String(r * 3 + i + 1).padStart(2, '0')}`,
-      name,
-      label: `First Partner · ${region}`,
-      source: `30th Anniversary First Partner Illustration Collection (${FP_SERIES[region]}, ${region})`,
-    })),
-  ),
-};
+const FIRST_PARTNERS: SetPromo[] = FP_SERIES.flatMap(([series, region, names], r) =>
+  names.map((name, i) => ({
+    ...mep(37 + r * 3 + i, name, `30th Anniversary First Partner Illustration Collection (${series}, ${region})`),
+    label: `First Partner · ${region}`,
+  })),
+);
+
+/**
+ * Earlier versions listed the First Partner cards under temporary ids before their real MEP numbers were known.
+ * Marks made on those move to the real cards.
+ */
+export const RENAMED_CARDS: Record<string, string> = Object.fromEntries(
+  FIRST_PARTNERS.map((p) => [`fp30-${p.name.toLowerCase()}`, p.cardId]),
+);
 
 export const SET_PROMOS: Record<string, SetPromoList[]> = {
   // Sources: Bulbapedia "MEP Black Star Promos", tcgscreener 30th Celebration card list, pokedexia.
@@ -90,7 +80,7 @@ export const SET_PROMOS: Record<string, SetPromoList[]> = {
       mep(110, 'Umbreon ex', '30th Celebration Ultra-Premium Collection (Night) promo'),
     ],
   },
-  FIRST_PARTNERS],
+  { fromSet: 'MEP Black Star Promos', promos: FIRST_PARTNERS }],
   // Sources: Bulbapedia "MEP Black Star Promos", Collector's Edge Delta Reign Build & Battle guide, Vaultify set guide.
   me06: [{
     fromSet: 'MEP Black Star Promos',

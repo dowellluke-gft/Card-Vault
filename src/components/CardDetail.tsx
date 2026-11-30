@@ -79,9 +79,7 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
             ? ['You added this card by hand because it isn’t in the card database. The price shown is the one you entered.']
             : slot.promoSource
               ? [
-                  /^FP\d+$/.test(slot.localId)
-                    ? `${slot.promoSource}. Shown as ${slot.localId} — Card Vault's own order (Kanto → Paldea) until the real card number is published in a card database.`
-                    : `${slot.promoSource}. It's numbered ${slot.localId} in the ${slot.addedFrom}.`,
+                  `${slot.promoSource}. It's numbered ${slot.localId} in the ${slot.addedFrom}.`,
                   ...(slot.placeholder
                     ? ['The card database hasn’t added this promo yet, so there’s no picture or price for now. They’ll appear automatically after a price refresh once it’s added — anything you’ve marked stays marked.']
                     : []),

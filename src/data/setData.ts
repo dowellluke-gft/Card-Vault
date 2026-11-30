@@ -6,8 +6,10 @@ import { buildSlots, sortSlots } from './buildSlots';
 import { logoImage, td } from './tcgdex';
 import type { SetData, SetSummary, Slot } from './types';
 import { SUBSETS, type Subset } from './subsets';
+import { SET_PROMOS } from './setPromos';
+import { HttpError } from './http';
 
-export const SET_SCHEMA = 5;
+export const SET_SCHEMA = 6;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -93,8 +95,10 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
       /* a subset that can't load shouldn't block the main set; it comes back on the next refresh */
     }
   }
+  onProgress?.(done, Math.max(total, done), 'Adding this set’s promos…');
+  const promoSlots = await loadSetPromos(summary.id, previous);
   onProgress?.(done, Math.max(total, done), 'Sorting…');
-  const slots = sortSlots(parts.flatMap((p) => p.slots), isPromoSet);
+  const slots = sortSlots([...parts.flatMap((p) => p.slots), ...promoSlots], isPromoSet);
   const failedIds = parts.flatMap((p) => p.failedIds);
   const stamps = new Set(parts.flatMap((p) => [...p.setWide]));
   const dates = slots.map((s) => s.priceDate).filter(Boolean) as string[];
@@ -137,4 +141,42 @@ function setWideStamps(cards: { variants_detailed?: { stamp?: string[] }[] }[]):
   const out = new Set<string>();
   for (const [st, n] of counts) if (!st.startsWith('1st-edition') && cards.length >= 10 && n >= cards.length * 0.5) out.add(st);
   return out;
+}
+
+/**
+ * Black Star promos that belong with this set (see setPromos.ts). Cards the database doesn't have yet get a
+ * placeholder slot with their number and name; they turn into the real card once the database adds it.
+ */
+async function loadSetPromos(setId: string, previous: SetData | undefined): Promise<Slot[]> {
+  const list = SET_PROMOS[setId];
+  if (!list) return [];
+  const parts = await mapPool(list.promos, 4, async (p): Promise<Slot[]> => {
+    const tag = (sl: Slot): Slot => ({ ...sl, promo: true, section: 3, addedFrom: list.fromSet, promoSource: p.source });
+    try {
+      const card = await td.card(p.cardId);
+      const built = buildSlots(card, true).map(tag);
+      await fillMissingPrices(card.set?.id ?? 'mep', card.set?.name ?? list.fromSet, built);
+      return built;
+    } catch (e) {
+      // Temporary failure: keep what we had last time.
+      const prev = previous?.slots.filter((x) => x.cardId === p.cardId);
+      if (!(e instanceof HttpError && e.status === 404) && prev?.length) return prev;
+      return [
+        tag({
+          key: `${p.cardId}|pending`,
+          cardId: p.cardId,
+          localId: p.number,
+          name: p.name,
+          rarity: 'Promo',
+          variantKey: 'pending',
+          variantLabel: 'Promo',
+          price: null,
+          promo: true,
+          sort: 0,
+          placeholder: true,
+        }),
+      ];
+    }
+  });
+  return parts.flat();
 }

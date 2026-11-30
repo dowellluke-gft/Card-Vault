@@ -57,6 +57,10 @@ export interface Slot {
   addedFrom?: string;
   /** A card you typed in yourself because it isn't in the card database. */
   custom?: boolean;
+  /** How this promo is obtained (for promos attached to a set). */
+  promoSource?: string;
+  /** The card database doesn't have this card yet — number and name only, no picture or price. */
+  placeholder?: boolean;
   /** Subset this card belongs to (e.g. Classic Collection, Trainer Gallery), shown after the main numbered cards. */
   subset?: string;
 }

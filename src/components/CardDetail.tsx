@@ -77,7 +77,14 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
           <h3 className="dh">Where it comes from</h3>
           {(slot.custom
             ? ['You added this card by hand because it isn’t in the card database. The price shown is the one you entered.']
-            : slot.addedFrom
+            : slot.promoSource
+              ? [
+                  `${slot.promoSource}. It's numbered ${slot.localId} in the ${slot.addedFrom}.`,
+                  ...(slot.placeholder
+                    ? ['The card database hasn’t added this promo yet, so there’s no picture or price for now. They’ll appear automatically after a price refresh once it’s added — anything you’ve marked stays marked.']
+                    : []),
+                ]
+              : slot.addedFrom
               ? [`Added to this binder from ${slot.addedFrom}.`, ...cardSource(slot, { id: slot.cardId, name: slot.addedFrom, isPromoSet: /promo/i.test(slot.addedFrom) })]
               : cardSource(slot, data, seriesId)
           ).map((t, i) => (
@@ -95,7 +102,7 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
 
           <h3 className="dh">Your copies — {slot.variantLabel}</h3>
           <CopiesEditor setId={setId} sc={sc} slot={slot} />
-          {(slot.addedFrom || slot.custom) && (
+          {sc.added?.some((a) => a.cardId === slot.cardId) && (
             <div className="row" style={{ marginTop: 12 }}>
               <button
                 className="btn small ghost danger"

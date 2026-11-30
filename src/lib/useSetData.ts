@@ -76,6 +76,7 @@ export function useSetData(summary: SetSummary | undefined): SetLoadState {
       const d = await fetchSet(summary, (done, total, label) => setProgress({ done, total, label }));
       setProgress({ done: 1, total: 1, label: 'Refreshing added cards…' });
       await refreshAddedCards(d.id);
+      migrateSlotKeys(d.id, new Set(d.slots.map((x) => x.key)), d.setWideStamps);
       rememberSet(d);
       recordSnapshot(d);
       setData(d);
@@ -124,6 +125,7 @@ export function useCachedSets(ids: string[]): Record<string, SetData> {
 export async function refreshSetPrices(summary: SetSummary): Promise<SetData> {
   const d = await fetchSet(summary);
   await refreshAddedCards(d.id);
+  migrateSlotKeys(d.id, new Set(d.slots.map((x) => x.key)), d.setWideStamps);
   rememberSet(d);
   recordSnapshot(d);
   return d;

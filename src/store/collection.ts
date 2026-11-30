@@ -289,10 +289,17 @@ export function updateAddedSlots(setId: string, fresh: Slot[]) {
  */
 export function migrateSlotKeys(setId: string, validKeys: Set<string>, setWideStamps: string[] = []) {
   const sc = state.sets[setId];
-  if (!sc || !setWideStamps.length) return;
+  if (!sc) return;
+  // A promo placeholder ("pending") that has since become a real card moves to that card's first printing.
+  const firstKeyOfCard = new Map<string, string>();
+  for (const k of validKeys) {
+    const c = k.split('|')[0];
+    if (!firstKeyOfCard.has(c)) firstKeyOfCard.set(c, k);
+  }
   const fix = (key: string) => {
     if (validKeys.has(key)) return key;
     const [card, variant] = key.split('|');
+    if (variant === 'pending') return firstKeyOfCard.get(card) ?? key;
     const stripped = `${card}|${variant.split('.').filter((p) => !setWideStamps.includes(p)).join('.')}`;
     return validKeys.has(stripped) ? stripped : key;
   };

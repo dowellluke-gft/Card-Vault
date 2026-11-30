@@ -63,6 +63,8 @@ export interface Slot {
   promoGroup?: string;
   /** The card database doesn't have this card yet — number and name only, no picture or price. */
   placeholder?: boolean;
+  /** A printing the database hasn't listed yet but every similar card in the set has (e.g. a reverse holo). */
+  inferred?: boolean;
   /** Subset this card belongs to (e.g. Classic Collection, Trainer Gallery), shown after the main numbered cards. */
   subset?: string;
 }

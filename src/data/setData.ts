@@ -9,7 +9,7 @@ import { SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
 import { HttpError } from './http';
 
-export const SET_SCHEMA = 10;
+export const SET_SCHEMA = 11;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -60,6 +60,7 @@ async function loadPart(
   );
   const setWide = setWideStamps(cards.filter((c): c is NonNullable<typeof c> => !!c));
   let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet, setWide) : reused.get(briefs[i].id) ?? []));
+  if (!isPromoSet) slots = addMissingReverseHolos(slots);
   // Prices are matched by card number, so each part is gap-filled against its own set.
   await fillMissingPrices(set.id, set.name, slots, set.cardCount?.total ?? briefs.length);
   withTcgplayerImages(slots);
@@ -185,4 +186,42 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
     }
   });
   return parts.flat();
+}
+
+/**
+ * The database sometimes lists a brand-new card without its reverse holo (it learns printings from price
+ * listings). When at least 90% of a set's cards of the same rarity have a reverse holo, give the few without
+ * one a reverse holo pocket too.
+ */
+function addMissingReverseHolos(slots: Slot[]): Slot[] {
+  const byCard = new Map<string, Slot[]>();
+  for (const s of slots) if (!s.promo) byCard.set(s.cardId, [...(byCard.get(s.cardId) ?? []), s]);
+  const stats = new Map<string, { cards: number; withReverse: number }>();
+  for (const list of byCard.values()) {
+    const r = list[0].rarity;
+    const st = stats.get(r) ?? { cards: 0, withReverse: 0 };
+    st.cards++;
+    if (list.some((s) => s.variantKey === 'reverse')) st.withReverse++;
+    stats.set(r, st);
+  }
+  const extra: Slot[] = [];
+  for (const list of byCard.values()) {
+    const st = stats.get(list[0].rarity)!;
+    if (list.some((s) => s.variantKey.startsWith('reverse')) || st.cards < 5 || st.withReverse / st.cards < 0.9) continue;
+    const base = list.find((s) => s.variantKey === 'normal' || s.variantKey === 'holo') ?? list[0];
+    extra.push({
+      ...base,
+      key: `${base.cardId}|reverse`,
+      variantKey: 'reverse',
+      variantLabel: 'Reverse Holo',
+      price: null,
+      priceSource: undefined,
+      priceDate: undefined,
+      tcgplayerProductId: undefined,
+      section: 1,
+      sort: 12,
+      inferred: true,
+    });
+  }
+  return extra.length ? [...slots, ...extra] : slots;
 }

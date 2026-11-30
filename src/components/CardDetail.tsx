@@ -78,6 +78,13 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
               : 'No market price is published for this variant yet.'}
           </div>
 
+          {slot.inferred && (
+            <p className="suggest small" style={{ marginTop: 8 }}>
+              The card database hasn’t listed this {slot.variantLabel.toLowerCase()} yet, but nearly every {slot.rarity.toLowerCase()} card in this
+              set has one, so it’s included. Its price appears once the database adds it.
+            </p>
+          )}
+
           <h3 className="dh">Where it comes from</h3>
           {(slot.custom
             ? ['You added this card by hand because it isn’t in the card database. The price shown is the one you entered.']

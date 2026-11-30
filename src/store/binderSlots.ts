@@ -14,12 +14,18 @@ export function groupOf(s: Slot, isPromoSet: boolean): string {
   if (s.promoGroup) return `promos:${s.promoGroup}`;
   if (s.subset) return `subset:${s.subset}`;
   if (s.promo && !isPromoSet) return STAMPED_GROUP;
+  // Cards numbered with letters only (e.g. the R / G / B Mews) are their own movable group, named by rarity.
+  if (!isPromoSet && !/\d/.test(s.localId)) return `lettered:${s.rarity}`;
   return MAIN_GROUP;
 }
 
 export function groupLabel(id: string): string {
   if (id === ADDED_GROUP) return 'Cards you added';
   if (id === STAMPED_GROUP) return 'Stamped promo versions';
+  if (id.startsWith('lettered:')) {
+    const rarity = id.slice('lettered:'.length);
+    return rarity && rarity !== 'Unknown' ? `${rarity} cards` : 'Lettered cards';
+  }
   return id.replace(/^(promos|subset):/, '');
 }
 

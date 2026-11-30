@@ -9,7 +9,7 @@ import { SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
 import { HttpError } from './http';
 
-export const SET_SCHEMA = 8;
+export const SET_SCHEMA = 9;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -61,7 +61,7 @@ async function loadPart(
   const setWide = setWideStamps(cards.filter((c): c is NonNullable<typeof c> => !!c));
   let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet, setWide) : reused.get(briefs[i].id) ?? []));
   // Prices are matched by card number, so each part is gap-filled against its own set.
-  await fillMissingPrices(set.id, set.name, slots);
+  await fillMissingPrices(set.id, set.name, slots, set.cardCount?.total ?? briefs.length);
   if (subset) {
     slots = slots.map((sl) =>
       sl.subset

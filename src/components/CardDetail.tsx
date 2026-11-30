@@ -18,7 +18,8 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
   const siblings = binderSlots(data, sc).filter((s) => s.cardId === slot.cardId);
   const links = slot.addedFrom || slot.custom ? findLinks(slot, slot.addedFrom ?? data.name) : findLinks(slot, data.name, data.official);
   const [imgFailed, setImgFailed] = useState(false);
-  const big = slot.image?.replace('/low.webp', '/high.webp');
+  // TCGdex pictures end in /low.webp, pokemontcg.io ones in /small — both have a larger version.
+  const big = slot.image?.replace('/low.webp', '/high.webp').replace(/\/small$/, '/large');
   // Show the small image straight away, then swap in the sharp one once it has downloaded.
   const [hiLoaded, setHiLoaded] = useState<string | null>(null);
   useEffect(() => {

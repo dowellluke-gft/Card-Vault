@@ -130,3 +130,41 @@ export async function refreshSetPrices(summary: SetSummary): Promise<SetData> {
   recordSnapshot(d);
   return d;
 }
+
+const DAY = 24 * 60 * 60 * 1000;
+const autoChecked = new Set<string>();
+
+/**
+ * Keeps the home screen current without opening each set: started sets whose saved prices are more than a
+ * day old (or from an older app version) are re-downloaded quietly in the background, one at a time.
+ * Returns a short status line while it's working.
+ */
+export function useBackgroundPriceUpdates(summaries: SetSummary[]): string | null {
+  const [status, setStatus] = useState<string | null>(null);
+  const key = summaries.map((s) => s.id).join(',');
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const todo: SetSummary[] = [];
+      for (const s of summaries) {
+        if (autoChecked.has(s.id)) continue;
+        autoChecked.add(s.id);
+        const cached = memory.get(s.id) ?? (await getCachedSet(s.id));
+        if (!cached || Date.now() - cached.pricesFetchedAt > DAY) todo.push(s);
+      }
+      for (let i = 0; i < todo.length; i++) {
+        if (alive) setStatus(`Updating prices: ${todo[i].name}${todo.length > 1 ? ` (${i + 1} of ${todo.length})` : ''}…`);
+        try {
+          await refreshSetPrices(todo[i]);
+        } catch {
+          autoChecked.delete(todo[i].id); // try again next time
+        }
+      }
+      if (alive) setStatus(null);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return status;
+}

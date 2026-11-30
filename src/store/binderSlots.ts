@@ -29,18 +29,28 @@ export function groupLabel(id: string): string {
   return id.replace(/^(promos|subset):/, '');
 }
 
-const memo = new WeakMap<SetData, Map<string, { added: Slot[] | undefined; groupOrder: string[] | undefined; slots: Slot[] }>>();
+const memo = new WeakMap<
+  SetData,
+  Map<string, { added: Slot[] | undefined; groupOrder: string[] | undefined; myPrices: Record<string, number> | undefined; slots: Slot[] }>
+>();
 
 export function binderSlots(data: SetData, sc: SetCollection, order: BinderOrder = 'card'): Slot[] {
   let byOrder = memo.get(data);
   if (!byOrder) memo.set(data, (byOrder = new Map()));
   const hit = byOrder.get(order);
-  if (hit && hit.added === sc.added && hit.groupOrder === sc.groupOrder) return hit.slots;
+  if (hit && hit.added === sc.added && hit.groupOrder === sc.groupOrder && hit.myPrices === sc.myPrices) return hit.slots;
   const own = new Set(data.slots.map((s) => s.key));
   const added = (sc.added ?? []).filter((s) => !own.has(s.key));
   let slots = sortSlots([...data.slots, ...added], data.isPromoSet, order);
   if (order === 'card') slots = applyGroupOrder(slots, data.isPromoSet, sc.groupOrder);
-  byOrder.set(order, { added: sc.added, groupOrder: sc.groupOrder, slots });
+  // Your own prices replace the market price everywhere (totals, shopping list, pockets).
+  const mine = sc.myPrices;
+  if (mine && Object.keys(mine).length) {
+    slots = slots.map((s) =>
+      mine[s.key] != null ? { ...s, marketPrice: s.price, price: mine[s.key], priceSource: 'mine' as const, priceDate: undefined } : s,
+    );
+  }
+  byOrder.set(order, { added: sc.added, groupOrder: sc.groupOrder, myPrices: sc.myPrices, slots });
   return slots;
 }
 

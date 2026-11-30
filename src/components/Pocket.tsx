@@ -82,7 +82,9 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
       </div>
       <div className="tag-row">
         {mode.kind === 'all' ? <span className="badge-count">{mode.have} of {mode.total}</span> : <span className="tag" title={slot.variantLabel}>{shortVariant(slot.variantLabel)}</span>}
-        <span className="tag price" title={slot.price == null ? 'No market price available' : undefined}>{slot.price != null ? money(slot.price) : '—'}</span>
+        <span className="tag price" title={slot.price == null ? 'No market price available' : slot.priceSource === 'mine' ? 'Your price' : undefined}>
+          {slot.price != null ? `${slot.priceSource === 'mine' ? '★ ' : ''}${money(slot.price)}` : '—'}
+        </span>
       </div>
     </div>
   );

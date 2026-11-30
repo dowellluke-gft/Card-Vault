@@ -43,6 +43,11 @@ export function exportCsv(
         rows.push(['card', setId, name, c.id, c.name, cardId, s?.localId ?? cardId.split('-').pop() ?? '', s?.name ?? '', variantKey, s?.variantLabel ?? '', entry.c ?? '', 1, '', '', '']);
       }
     }
+    for (const [key, price] of Object.entries(sc.myPrices ?? {})) {
+      const [cardId, variantKey] = key.split('|');
+      const sl = slotInfo(setId, key);
+      rows.push(['myprice', setId, name, '', '', cardId, sl?.localId ?? '', sl?.name ?? '', variantKey, sl?.variantLabel ?? '', '', '', '', price, '']);
+    }
     for (const [pid, qty] of Object.entries(sc.sealed ?? {})) {
       if (qty) rows.push(['sealed', setId, name, '', '', pid, '', sealedNames?.[setId]?.[pid] ?? '', '', '', '', qty, '', '', '']);
     }
@@ -125,6 +130,11 @@ function fromCsv(text: string): CollectionState {
       const sc = state.sets[setId];
       const cond = get(r, 'Condition').toUpperCase() as Condition;
       sc.owned[c.id] = { ...(sc.owned[c.id] ?? {}), [key]: CONDITIONS.includes(cond) ? { c: cond } : {} };
+    } else if (kind === 'myprice') {
+      const price = Number(get(r, 'Amount'));
+      if (!get(r, 'Card ID') || !Number.isFinite(price) || price < 0) continue;
+      const sc = ensureSet(setId);
+      (sc.myPrices ??= {})[`${get(r, 'Card ID')}|${get(r, 'Variant key')}`] = price;
     } else if (kind === 'sealed') {
       const pid = get(r, 'Card ID');
       const qty = Math.round(Number(get(r, 'Quantity')));
@@ -207,6 +217,7 @@ export function mergeCollections(current: CollectionState, incoming: CollectionS
       cur.owned[target.id] = { ...(inc.owned[c.id] ?? {}), ...(cur.owned[target.id] ?? {}) };
     }
     for (const [k, q] of Object.entries(inc.extras)) cur.extras[k] = Math.max(cur.extras[k] ?? 0, q);
+    if (inc.myPrices) cur.myPrices = { ...inc.myPrices, ...(cur.myPrices ?? {}) };
     for (const [pid, q] of Object.entries(inc.sealed ?? {})) {
       cur.sealed = { ...(cur.sealed ?? {}), [pid]: Math.max(cur.sealed?.[pid] ?? 0, q) };
     }

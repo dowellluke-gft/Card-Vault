@@ -35,6 +35,8 @@ export interface SetCollection {
   added?: Slot[];
   /** Your order for the groups at the back of the binder (subsets, promo lists, cards you added). */
   groupOrder?: string[];
+  /** Your own price for a card (slot key -> USD), used instead of the market price. */
+  myPrices?: Record<string, number>;
   /** Sealed products you own: TCGplayer product id -> quantity. */
   sealed?: Record<string, number>;
   /** Sealed products you added yourself (not in TCGplayer's list for this set). */

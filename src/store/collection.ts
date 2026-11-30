@@ -380,3 +380,15 @@ export function removeCustomSealed(setId: string, id: string) {
 export function hasSealed(sc: SetCollection) {
   return Object.values(sc.sealed ?? {}).some((q) => q > 0) || (sc.sealedCustom ?? []).some((x) => x.qty > 0);
 }
+
+// ---------- Your own prices ----------
+
+/** Set (or clear with null) your own price for a card; it's used instead of the market price. */
+export function setMyPrice(setId: string, slotKey: string, price: number | null) {
+  updateSet(setId, (sc) => {
+    const myPrices = { ...(sc.myPrices ?? {}) };
+    if (price == null || !Number.isFinite(price) || price < 0) delete myPrices[slotKey];
+    else myPrices[slotKey] = Math.round(price * 100) / 100;
+    return { ...sc, myPrices };
+  });
+}

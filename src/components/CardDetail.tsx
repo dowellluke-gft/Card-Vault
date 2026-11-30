@@ -6,16 +6,19 @@ import { cardSource, findLinks } from '../lib/cardInfo';
 import { useCatalog } from '../lib/useCatalog';
 import { ownedCountFor } from '../store/stats';
 import { binderSlots } from '../store/binderSlots';
-import { removeAddedCard } from '../store/collection';
+import { removeAddedCard, setMyPrice } from '../store/collection';
 import { Modal } from './Modal';
 import { CopiesEditor } from './CopiesEditor';
 import { ExternalIcon } from './Icons';
 
 export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId: string; data: SetData; sc: SetCollection; slot: Slot; onClose: () => void }) {
-  const [slot, setSlot] = useState(initial);
+  const [selectedKey, setSelectedKey] = useState(initial.key);
   const { catalog } = useCatalog();
   const seriesId = catalog?.sets.find((s) => s.id === setId)?.seriesId;
-  const siblings = binderSlots(data, sc).filter((s) => s.cardId === slot.cardId);
+  const siblings = binderSlots(data, sc).filter((s) => s.cardId === initial.cardId);
+  // Always show the latest version of the card (e.g. right after you set your own price).
+  const slot = siblings.find((s) => s.key === selectedKey) ?? initial;
+  const setSlot = (s: Slot) => setSelectedKey(s.key);
   const links = slot.addedFrom || slot.custom ? findLinks(slot, slot.addedFrom ?? data.name) : findLinks(slot, data.name, data.official);
   const [imgFailed, setImgFailed] = useState(false);
   // TCGdex pictures end in /low.webp, pokemontcg.io ones in /small — both have a larger version.
@@ -60,23 +63,34 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
           <h3 className="dh">Variants & market prices</h3>
           <table className="table">
             <thead>
-              <tr><th>Variant</th><th className="num">TCGplayer market</th><th className="num">You have</th></tr>
+              <tr><th>Variant</th><th className="num">Price</th><th className="num">You have</th></tr>
             </thead>
             <tbody>
               {siblings.map((s) => (
                 <tr key={s.key} className={s.key === slot.key ? 'sel' : ''} onClick={() => setSlot(s)} style={{ cursor: 'pointer' }}>
                   <td>{s.key === slot.key ? <b>{s.variantLabel}</b> : <span className="linkish">{s.variantLabel}</span>}</td>
-                  <td className="num">{s.price != null ? <b>{money(s.price)}</b> : <span className="muted">no price</span>}</td>
+                  <td className="num">
+                    {s.price != null ? <b>{s.priceSource === 'mine' ? '★ ' : ''}{money(s.price)}</b> : <span className="muted">no price</span>}
+                  </td>
                   <td className="num">{ownedCountFor(sc, s.key)} of {sc.copies.length}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           <div className="muted small" style={{ marginTop: 4 }}>
-            {slot.price != null
+            {slot.priceSource === 'mine'
+              ? `★ Your price for ${slot.variantLabel}. Market price: ${slot.marketPrice != null ? money(slot.marketPrice) : 'none published'}.`
+              : slot.price != null
               ? `Price for ${slot.variantLabel}: updated ${dateLabel(slot.priceDate)}${slot.priceSource === 'pokemontcg' ? ' (via pokemontcg.io — may be less current)' : slot.priceSource === 'tcgplayer' ? ' (from TCGplayer’s daily price data)' : ''}.`
               : 'No market price is published for this variant yet.'}
           </div>
+
+          <MyPrice
+            key={slot.key}
+            current={sc.myPrices?.[slot.key]}
+            hasMarket={slot.priceSource !== 'mine' ? slot.price != null : slot.marketPrice != null}
+            onSave={(v) => setMyPrice(setId, slot.key, v)}
+          />
 
           {slot.inferred && (
             <p className="suggest small" style={{ marginTop: 8 }}>
@@ -131,5 +145,37 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Your own value for a card — used instead of the market price everywhere in the app. */
+function MyPrice({ current, hasMarket, onSave }: { current: number | undefined; hasMarket: boolean; onSave: (v: number | null) => void }) {
+  const [text, setText] = useState(current != null ? String(current) : '');
+  const value = text.trim() ? Number(text.replace(/[$,\s]/g, '')) : null;
+  const valid = value == null || (Number.isFinite(value) && value >= 0);
+  const changed = (value ?? undefined) !== current;
+  return (
+    <form
+      className="my-price"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) onSave(value);
+      }}
+    >
+      <label htmlFor="myprice">
+        <b>My price</b>{' '}
+        <span className="muted small">{hasMarket ? 'use your own value instead of the market price' : 'no market price — enter what it’s worth to you'}</span>
+      </label>
+      <div className="row" style={{ gap: 6 }}>
+        <span className="muted">$</span>
+        <input id="myprice" className="input" style={{ width: 110 }} inputMode="decimal" placeholder="e.g. 25.00" value={text} onChange={(e) => setText(e.target.value)} />
+        <button className="btn small primary" type="submit" disabled={!valid || !changed}>Save</button>
+        {current != null && (
+          <button className="btn small ghost" type="button" onClick={() => { setText(''); onSave(null); }}>
+            Clear{hasMarket ? ' (use market price)' : ''}
+          </button>
+        )}
+      </div>
+    </form>
   );
 }

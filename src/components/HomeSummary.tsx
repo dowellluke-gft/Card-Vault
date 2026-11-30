@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { SetData } from '../data/types';
 import { money, pct } from '../lib/format';
-import { refreshSetPrices } from '../lib/useSetData';
+import { refreshSetPrices, useBackgroundPriceUpdates } from '../lib/useSetData';
 import { useCatalog } from '../lib/useCatalog';
 import { setCollectionOf, useCollection } from '../store/collection';
 import { ALL, computeStats, sealedStats, spentFor } from '../store/stats';
@@ -21,6 +21,8 @@ export function HomeSummary({ setIds, cached }: { setIds: string[]; cached: Reco
   const [chartOpen, setChartOpen] = useState(false);
   const [refreshing, setRefreshing] = useState<string | null>(null);
   const sealedMap = useSealedMany(setIds);
+  const startedSummaries = (catalog?.sets ?? []).filter((s) => setIds.includes(s.id));
+  const autoStatus = useBackgroundPriceUpdates(startedSummaries);
 
   let owned = 0, total = 0, value = 0, toComplete = 0, complete = 0, sealedValue = 0, sealedItems = 0;
   for (const id of setIds) {
@@ -90,7 +92,11 @@ export function HomeSummary({ setIds, cached }: { setIds: string[]; cached: Reco
         <button className="btn small" onClick={() => setAdding(true)}><PlusIcon /> Add expense</button>
         <button className="btn small" onClick={() => setChartOpen(!chartOpen)}>{chartOpen ? 'Hide' : 'Show'} value history</button>
         <div className="spacer" />
-        {setIds.some((id) => !cached[id]) && <span className="muted small">Some sets haven't loaded prices yet — open them once.</span>}
+        {autoStatus ? (
+          <span className="muted small"><span className="spinner tiny" /> {autoStatus}</span>
+        ) : (
+          setIds.some((id) => !cached[id]) && <span className="muted small">Some sets haven't loaded prices yet.</span>
+        )}
         <button className="btn small" onClick={refreshAll} disabled={!!refreshing || !setIds.length}>
           <RefreshIcon /> {refreshing ?? 'Refresh all prices'}
         </button>

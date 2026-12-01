@@ -1,0 +1,50 @@
+// Combines two versions of the same collection (e.g. two devices saved at nearly the same moment).
+// Each set keeps whichever side changed it most recently, so editing different sets never clashes.
+import type { CollectionState, Expense, Snapshot } from '../store/types';
+
+export function mergeForSync(local: CollectionState, remote: CollectionState): CollectionState {
+  const sets: CollectionState['sets'] = { ...remote.sets };
+  for (const [id, sc] of Object.entries(local.sets)) {
+    const r = remote.sets[id];
+    if (!r || (sc.updatedAt ?? 0) > (r.updatedAt ?? 0)) sets[id] = sc;
+  }
+
+  const deleted = new Set([...(local.deletedExpenseIds ?? []), ...(remote.deletedExpenseIds ?? [])]);
+  const expenses = new Map<string, Expense>();
+  // remote first, then local edits on top (an edit changes amount/date/note of the same id)
+  for (const e of [...remote.expenses, ...local.expenses]) if (!deleted.has(e.id)) expenses.set(e.id, e);
+
+  const snapKey = (s: Snapshot) => `${s.setId}|${new Date(s.at).toDateString()}`;
+  const snaps = new Map<string, Snapshot>();
+  for (const s of [...remote.snapshots, ...local.snapshots]) {
+    const k = snapKey(s);
+    const cur = snaps.get(k);
+    if (!cur || s.at > cur.at) snaps.set(k, s);
+  }
+
+  const newer = (local.updatedAt ?? 0) >= (remote.updatedAt ?? 0) ? local : remote;
+  return {
+    schema: 1,
+    sets,
+    expenses: [...expenses.values()],
+    snapshots: [...snaps.values()].sort((a, b) => a.at - b.at),
+    settings: newer.settings,
+    deletedExpenseIds: deleted.size ? [...deleted].slice(-500) : undefined,
+    updatedAt: Math.max(local.updatedAt ?? 0, remote.updatedAt ?? 0),
+  };
+}
+
+/** True when a collection has nothing in it worth keeping. */
+export function isEmptyCollection(s: CollectionState) {
+  return (
+    !s.expenses.length &&
+    Object.values(s.sets).every(
+      (sc) =>
+        !Object.values(sc.owned).some((m) => Object.keys(m).length) &&
+        !Object.keys(sc.extras).length &&
+        !Object.values(sc.sealed ?? {}).some(Boolean) &&
+        !(sc.sealedCustom ?? []).length &&
+        !(sc.added ?? []).length,
+    )
+  );
+}

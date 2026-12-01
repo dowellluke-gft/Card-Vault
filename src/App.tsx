@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { href, useRoute } from './lib/router';
 import { BackupModal } from './components/BackupModal';
 import { useUpdateAvailable } from './lib/updateCheck';
+import { AccountBar } from './components/Account';
+import { JoinInvite } from './components/JoinInvite';
 import { useStoreStatus } from './store/collection';
 import { Library } from './components/Library';
 import { Binder } from './components/Binder';
@@ -24,6 +26,7 @@ export function App() {
           <a href={href.shopping()} className={route.name === 'shopping' ? 'active' : ''}>Shopping list</a>
           <button onClick={() => setBackupOpen(true)}>Backup</button>
         </nav>
+        <AccountBar />
       </header>
       {updateReady && (
         <div className="update-bar" role="status">
@@ -40,11 +43,12 @@ export function App() {
       {saveError && <div className="error-box" style={{ borderRadius: 0 }}>{saveError}</div>}
       <main className="main">
         {route.name === 'set' ? <Binder key={route.id} setId={route.id} /> : route.name === 'shopping' ? <ShoppingList /> : <Library />}
+        {route.name === 'join' && <JoinInvite code={route.code} />}
       </main>
       {backupOpen && <BackupModal onClose={() => setBackupOpen(false)} />}
       <footer className="footer">
         Card data, images and prices from TCGdex (TCGplayer market prices, USD), with gaps filled from pokemontcg.io.
-        Your collection is saved only in this browser. Card Vault is not affiliated with Nintendo, The Pokémon Company or TCGplayer.
+        Your collection is saved in this browser, and to your account when you're signed in. Card Vault is not affiliated with Nintendo, The Pokémon Company or TCGplayer.
       </footer>
     </>
   );

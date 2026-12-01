@@ -89,6 +89,8 @@ export interface CollectionState {
   expenses: Expense[];
   snapshots: Snapshot[];
   settings: Settings;
+  /** Expenses you deleted (so syncing with another device doesn't bring them back). */
+  deletedExpenseIds?: string[];
   updatedAt: number;
 }
 

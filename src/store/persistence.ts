@@ -63,6 +63,7 @@ export function normalize(raw: unknown): CollectionState {
     expenses: Array.isArray(r.expenses) ? r.expenses.filter((e) => e && typeof e.amount === 'number') : [],
     snapshots: Array.isArray(r.snapshots) ? r.snapshots : [],
     settings: { ...base.settings, ...(r.settings ?? {}) },
+    deletedExpenseIds: Array.isArray(r.deletedExpenseIds) ? r.deletedExpenseIds.filter((x) => typeof x === 'string') : undefined,
     updatedAt: r.updatedAt ?? Date.now(),
   };
 }

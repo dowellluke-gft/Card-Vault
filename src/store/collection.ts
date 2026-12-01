@@ -54,10 +54,53 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// ---------- Sync hooks (used by cloud sync; harmless when signed out) ----------
+
+let readOnly = false;
+let readOnlyNotice: (() => void) | null = null;
+const localChangeListeners = new Set<(s: CollectionState) => void>();
+
+/** Called after every change YOU make (not changes arriving from another device). */
+export function onLocalChange(cb: (s: CollectionState) => void) {
+  localChangeListeners.add(cb);
+  return () => localChangeListeners.delete(cb);
+}
+
+/** View-only collections (shared with you as a viewer) ignore edits. */
+export function setReadOnly(flag: boolean, onBlocked?: () => void) {
+  readOnly = flag;
+  readOnlyNotice = onBlocked ?? null;
+  emit();
+}
+export function isReadOnly() {
+  return readOnly;
+}
+
+/** A newer version arrived from another device: show it, save it locally, but don't send it back. */
+export function applyRemote(next: CollectionState) {
+  state = next;
+  emit();
+  scheduleSave();
+}
+
+/** Open a different collection (e.g. after signing in, or switching to one shared with you). */
+export async function switchCollection(a: PersistenceAdapter, initial?: CollectionState) {
+  await flush();
+  adapter = a;
+  state = initial ?? (await a.load()) ?? emptyCollection();
+  emit();
+  if (initial) scheduleSave();
+}
+
 function update(fn: (draft: CollectionState) => CollectionState) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
   state = { ...fn(state), updatedAt: Date.now() };
   emit();
   scheduleSave();
+  localChangeListeners.forEach((l) => l(state));
 }
 
 export async function initCollection(a?: PersistenceAdapter) {
@@ -232,13 +275,15 @@ export function updateExpense(id: string, patch: Partial<Omit<Expense, 'id'>>) {
   update((s) => ({ ...s, expenses: s.expenses.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
 }
 export function deleteExpense(id: string) {
-  update((s) => ({ ...s, expenses: s.expenses.filter((e) => e.id !== id) }));
+  // Remember the deletion so a sync from another device can't bring it back.
+  update((s) => ({ ...s, expenses: s.expenses.filter((e) => e.id !== id), deletedExpenseIds: [...(s.deletedExpenseIds ?? []), id] }));
 }
 
 // ---------- Value history ----------
 
 /** Records a value snapshot. Several refreshes on the same day keep only the latest. */
 export function addSnapshot(snap: Snapshot) {
+  if (readOnly) return; // automatic upkeep — nothing to save on a view-only collection
   update((s) => {
     const day = new Date(snap.at).toDateString();
     const rest = s.snapshots.filter((x) => !(x.setId === snap.setId && new Date(x.at).toDateString() === day));
@@ -248,12 +293,22 @@ export function addSnapshot(snap: Snapshot) {
 
 // ---------- Settings & bulk ----------
 
+/** Display preferences; on a view-only collection they change your view without saving to it. */
+function updateSettings(patch: Partial<CollectionState['settings']>) {
+  if (readOnly) {
+    state = { ...state, settings: { ...state.settings, ...patch } };
+    emit();
+    return;
+  }
+  update((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
+}
+
 export function setLayout(layout: Layout) {
-  update((s) => ({ ...s, settings: { ...s.settings, layout } }));
+  updateSettings({ layout });
 }
 
 export function setBinderOrder(order: BinderOrder) {
-  update((s) => ({ ...s, settings: { ...s.settings, order } }));
+  updateSettings({ order });
 }
 
 export function replaceCollection(next: CollectionState) {
@@ -291,6 +346,7 @@ export function removeAddedCard(setId: string, cardId: string) {
 
 /** Refreshed details/prices for added cards (same keys are replaced in place). */
 export function updateAddedSlots(setId: string, fresh: Slot[]) {
+  if (readOnly) return; // automatic upkeep — nothing to save on a view-only collection
   if (!fresh.length) return;
   updateSet(setId, (sc) => {
     const byKey = new Map(fresh.map((s) => [s.key, s]));
@@ -307,6 +363,7 @@ export function updateAddedSlots(setId: string, fresh: Slot[]) {
  * marks from old slot keys onto the matching new ones so nothing you entered is lost.
  */
 export function migrateSlotKeys(setId: string, validKeys: Set<string>, setWideStamps: string[] = []) {
+  if (readOnly) return; // automatic upkeep — nothing to save on a view-only collection
   const sc = state.sets[setId];
   if (!sc) return;
   // A promo placeholder ("pending") that has since become a real card moves to that card's first printing.

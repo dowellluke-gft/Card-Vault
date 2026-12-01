@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -11,7 +12,8 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
       document.body.style.overflow = prev;
     };
   }, [onClose]);
-  return (
+  // Rendered at the top level of the page, so it never inherits styles from where it was opened (e.g. the top bar).
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
         <div className="modal-head">
@@ -20,6 +22,7 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

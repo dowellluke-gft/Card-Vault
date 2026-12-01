@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { createClient, type RealtimeChannel, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { cloudEnabled, SUPABASE_KEY, SUPABASE_URL } from './config';
 import { mergeForSync, isEmptyCollection } from './merge';
+import { mergeCollections } from '../store/backup';
 import { LocalStorageAdapter, normalize, type PersistenceAdapter } from '../store/persistence';
 import { applyRemote, getState, onLocalChange, setReadOnly, switchCollection } from '../store/collection';
 import type { CollectionState } from '../store/types';
@@ -245,7 +246,8 @@ async function doSignIn(user: User) {
     if (deviceData && !isEmptyCollection(deviceData)) {
       const remote = await fetchCollection(own.id);
       if (remote) {
-        const merged = mergeForSync(deviceData, remote.data);
+        // Add both together (every card marked on either side stays marked) rather than picking one version.
+        const merged = mergeCollections(remote.data, deviceData);
         await supabase().from('collections').update({ data: merged, version: remote.version + 1 }).eq('id', own.id).eq('version', remote.version);
       }
     }

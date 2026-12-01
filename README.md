@@ -66,6 +66,13 @@ opens fast.
 **Shopping list**: every card you're missing in the sets you've started, with quantity needed (a card missing
 from 3 copies shows qty 3 and 3× the price), a running total, links, a set filter, **Export CSV** and **Print**.
 
+**Accounts & sharing**: tap **Sign in** (top right) and create an account with your email and a password. Your
+collection — cards, copies, sealed products, expenses, your prices and value history — is saved to your account and
+updates live on every device you're signed in on (anything already in a browser is added the first time you sign in
+there). To share, open the account menu → **Share my collection** → create a link that **Can edit** or **Can view**,
+and send it. When they open it and sign in, your collection appears in their account next to their own; switch
+between collections with the menu at the top. You can change what someone can do or remove them at any time.
+
 **Backup**: the **Backup** button downloads your whole collection as JSON (complete backup) or CSV (for
 Excel/Google Sheets), and imports either one, merging with or replacing what's there. Use it to move to
 another device. Your collection saves automatically in this browser, but clearing your browser data erases it,
@@ -93,6 +100,6 @@ npm run build    # typecheck + production build into dist/
 - `src/store/`: your collection: state, stats, snapshots, backup, and `persistence.ts`
 - `src/components/`: UI
 
-**Adding cloud sync and login later:** all saving goes through the `PersistenceAdapter` interface in
-`src/store/persistence.ts`. Write an adapter that loads and saves the `CollectionState` for a signed-in user
-(e.g. to Supabase or Firebase), then call `setAdapter()` after login. Nothing else needs to change.
+**Accounts & sync** (`src/cloud/`): Supabase auth + one JSON document per collection, with a version number for
+safe concurrent saves (per-set merge on conflict) and Supabase Realtime for live updates. Schema and row-level
+security rules are in `supabase/migrations/`. Connection settings live in `.env.production` (public by design).

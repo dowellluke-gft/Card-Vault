@@ -108,7 +108,11 @@ async function push(): Promise<void> {
       }
       // Someone else saved first: combine their version with ours and try again.
       const latest = await fetchCollection(id);
-      if (!latest) return;
+      if (!latest) {
+        dirty = true;
+        set({ status: 'offline', message: 'Offline — your changes are saved on this device and will sync when you’re back online.' });
+        return;
+      }
       knownVersion = latest.version;
       applyRemote(mergeForSync(getState(), latest.data));
       dirty = true;
@@ -132,13 +136,24 @@ function onRemoteRow(row: { id: string; version: number; data: unknown }) {
   if (row.id !== cs.activeId || row.version <= knownVersion) return;
   knownVersion = row.version;
   const remote = normalize(row.data);
-  if (dirty) {
+  // While a save is still on its way (or not sent yet), combine — never replace — so no edit is lost.
+  if (dirty || pushing) {
     applyRemote(mergeForSync(getState(), remote));
+    dirty = true;
     void push();
   } else {
     applyRemote(remote);
   }
   set({ status: 'synced' });
+}
+
+async function checkForNewer() {
+  const id = cs.activeId;
+  if (!id || !cs.user || pushing) return;
+  const { data } = await supabase().from('collections').select('version').eq('id', id).maybeSingle();
+  if (!data || data.version <= knownVersion) return;
+  const latest = await fetchCollection(id);
+  if (latest) onRemoteRow({ id, version: latest.version, data: latest.data });
 }
 
 export async function openCollection(id: string) {
@@ -166,6 +181,9 @@ export async function openCollection(id: string) {
     set({ status: dirty ? 'saving' : 'synced', message: undefined });
     if (dirty) void push();
   }
+  // Make sure the live connection carries your sign-in (otherwise the server sends it nothing).
+  const { data: auth } = await supabase().auth.getSession();
+  if (auth.session) supabase().realtime.setAuth(auth.session.access_token);
   channel = supabase()
     .channel(`collection-${id}`)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'collections', filter: `id=eq.${id}` }, (payload) =>
@@ -260,8 +278,15 @@ export async function initCloud() {
       if (event === 'PASSWORD_RECOVERY') set({ notice: 'recover-password' });
     }, 0);
   });
-  window.addEventListener('online', () => dirty && void push());
+  window.addEventListener('online', () => {
+    if (dirty) void push();
+    void checkForNewer();
+  });
   setInterval(() => dirty && cs.status === 'offline' && void push(), 30000);
+  // Safety net in case a live message is ever missed: check for a newer version now and then,
+  // and whenever you come back to the app.
+  setInterval(() => void checkForNewer(), 15000);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void checkForNewer());
 }
 
 async function afterSignOut() {

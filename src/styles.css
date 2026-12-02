@@ -387,3 +387,6 @@ h2 { font-size: 18px; }
 .cloud-notice { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 16px; background: #eef3fc; color: #1f2f52; font-size: 14px; border-bottom: 1px solid #d5e0f3; }
 .cloud-notice.bad { background: var(--bad-bg); color: #7d1f19; }
 @media (max-width: 640px) { .sync-pill { display: none; } .collection-switch { max-width: 120px; } }
+.group-check { width: 18px; height: 18px; accent-color: var(--brand); flex: none; cursor: pointer; }
+.group-row.off { background: var(--surface-2); }
+.group-row.off .group-name { color: var(--ink-3); }

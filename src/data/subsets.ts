@@ -29,3 +29,12 @@ export const SUBSET_PARENT: Record<string, string> = {
   ...Object.fromEntries(Object.entries(SUBSETS).flatMap(([parent, subs]) => subs.map((s) => [s.id, parent]))),
   ...DUPLICATES,
 };
+
+/**
+ * Optional extras for every set of an era — modern sets don't number their basic energies, they come from the
+ * era's energy set. Shown at the back of the binder only if you tick them (Back of binder).
+ */
+export const ERA_EXTRAS: Record<string, Subset & { optional: true }> = {
+  me: { id: 'mee', name: 'Basic energies', code: 'E', optional: true },
+  sv: { id: 'sve', name: 'Basic energies', code: 'E', optional: true },
+};

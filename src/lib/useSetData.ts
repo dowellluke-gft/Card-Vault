@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchSet, getCachedSet } from '../data/setData';
+import { fetchSet, getAnyCachedSet, getCachedSet, SET_SCHEMA } from '../data/setData';
 import type { SetData, SetSummary } from '../data/types';
 import { recordSnapshot } from '../store/snapshots';
 import { migrateSlotKeys } from '../store/collection';
@@ -50,7 +50,16 @@ export function useSetData(summary: SetSummary | undefined): SetLoadState {
     (async () => {
       try {
         const cached = await getCachedSet(summary.id);
-        const d = cached ?? (await fetchSet(summary, (done, total, label) => alive && setProgress({ done, total, label })));
+        let d: SetData;
+        try {
+          d = cached ?? (await fetchSet(summary, (done, total, label) => alive && setProgress({ done, total, label })));
+        } catch (e) {
+          // The card database is unreachable: keep using the copy saved on this device if there is one.
+          const older = await getAnyCachedSet(summary.id);
+          if (!older) throw e;
+          d = older;
+          if (alive) setError('Couldn’t reach the card database just now — showing the copy saved on this device. It updates automatically later.');
+        }
         migrateSlotKeys(d.id, new Set(d.slots.map((x) => x.key)), d.setWideStamps);
         rememberSet(d);
         if (!cached) recordSnapshot(d); // first download counts as a price refresh
@@ -101,7 +110,7 @@ export function useCachedSets(ids: string[]): Record<string, SetData> {
     (async () => {
       const out: Record<string, SetData> = {};
       for (const id of ids) {
-        const d = memory.get(id) ?? (await getCachedSet(id));
+        const d = memory.get(id) ?? (await getCachedSet(id)) ?? (await getAnyCachedSet(id));
         if (d) {
           memory.set(id, d);
           out[id] = d;
@@ -149,8 +158,8 @@ export function useBackgroundPriceUpdates(summaries: SetSummary[]): string | nul
       for (const s of summaries) {
         if (autoChecked.has(s.id)) continue;
         autoChecked.add(s.id);
-        const cached = memory.get(s.id) ?? (await getCachedSet(s.id));
-        if (!cached || Date.now() - cached.pricesFetchedAt > DAY) todo.push(s);
+        const cached = memory.get(s.id) ?? (await getCachedSet(s.id)) ?? (await getAnyCachedSet(s.id));
+        if (!cached || cached.schema !== SET_SCHEMA || Date.now() - cached.pricesFetchedAt > DAY) todo.push(s);
       }
       for (let i = 0; i < todo.length; i++) {
         if (alive) setStatus(`Updating prices: ${todo[i].name}${todo.length > 1 ? ` (${i + 1} of ${todo.length})` : ''}…`);

@@ -1,5 +1,5 @@
 import type { SetData } from '../data/types';
-import { setBinderOrder, setGroupOrder } from '../store/collection';
+import { setBinderOrder, setGroupOrder, setGroupVisible } from '../store/collection';
 import { backGroups } from '../store/binderSlots';
 import type { BinderOrder, SetCollection } from '../store/types';
 import { Modal } from './Modal';
@@ -29,7 +29,8 @@ export function BackOfBinderModal({
   return (
     <Modal title="Back of the binder" onClose={onClose}>
       <p className="muted small" style={{ marginTop: 0 }}>
-        The main set always comes first. Put these groups in the same order as the pages in your real binder — the pockets re-flow to match.
+        The main set always comes first. Tick the groups you collect and put them in the same order as the pages in your real binder — the
+        pockets re-flow to match. Unticked groups leave the binder and your totals; anything you marked in them is kept.
       </p>
       {order === 'section' && (
         <div className="suggest" style={{ marginBottom: 10 }}>
@@ -44,10 +45,16 @@ export function BackOfBinderModal({
           <span className="muted small">always first</span>
         </li>
         {groups.map((g, i) => (
-          <li key={g.id} className="group-row">
-            <span className="group-pos">{i + 2}</span>
+          <li key={g.id} className={`group-row ${g.shown ? '' : 'off'}`}>
+            <input
+              type="checkbox"
+              className="group-check"
+              checked={g.shown}
+              aria-label={`Include ${g.label} in the binder`}
+              onChange={(e) => setGroupVisible(setId, g.id, e.target.checked)}
+            />
             <span className="group-name">
-              {g.label} <span className="muted small">· {g.count} {g.count === 1 ? 'pocket' : 'pockets'}</span>
+              {g.label} <span className="muted small">· {g.count} {g.count === 1 ? 'pocket' : 'pockets'}{g.shown ? '' : ' · not in binder'}</span>
             </span>
             <button className="btn small" aria-label={`Move ${g.label} up`} disabled={i === 0} onClick={() => move(i, -1)}>▲</button>
             <button className="btn small" aria-label={`Move ${g.label} down`} disabled={i === groups.length - 1} onClick={() => move(i, 1)}>▼</button>

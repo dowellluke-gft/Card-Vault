@@ -147,7 +147,13 @@ export function Binder({ setId }: { setId: string }) {
           <span className="muted small">
             {summary.seriesName}
             {data?.releaseDate || summary.releaseDate ? ` · ${year(data?.releaseDate ?? summary.releaseDate)}` : ''}
-            {data ? ` · ${data.total} cards${data.subsets?.length ? ` (incl. ${data.subsets.map((x) => `${x.count} ${x.name}`).join(', ')})` : ''} · ${all.length} slots incl. all variants` : ''}
+            {data
+              ? ` · ${data.total} cards${
+                  data.subsets?.some((x) => !x.optional)
+                    ? ` (incl. ${data.subsets.filter((x) => !x.optional).map((x) => `${x.count} ${x.name}`).join(', ')})`
+                    : ''
+                } · ${all.length} slots incl. all variants`
+              : ''}
             {sc.added?.length ? ` (${new Set(sc.added.map((a) => a.cardId)).size} added by you)` : ''}
           </span>
         </div>
@@ -215,7 +221,7 @@ export function Binder({ setId }: { setId: string }) {
               {variants.map((v) => <option key={v}>{v}</option>)}
             </select>
             <div className="spacer" />
-            {backGroupCount >= 2 && (
+            {backGroupCount >= 1 && (
               <button className="btn small" onClick={() => setArranging(true)} title="Put subsets and promo groups in the same order as your real binder">
                 Back of binder ({backGroupCount})
               </button>

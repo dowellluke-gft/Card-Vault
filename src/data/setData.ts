@@ -6,11 +6,11 @@ import { buildSlots, sortSlots } from './buildSlots';
 import { logoImage, td, withTcgplayerImages } from './tcgdex';
 import { fillFromTcgplayer } from './tcgplayerPrices';
 import type { SetData, SetSummary, Slot } from './types';
-import { SUBSETS, type Subset } from './subsets';
+import { ERA_EXTRAS, SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
 import { HttpError } from './http';
 
-export const SET_SCHEMA = 12;
+export const SET_SCHEMA = 13;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -18,6 +18,11 @@ export type Progress = (done: number, total: number, label: string) => void;
 export async function getCachedSet(id: string): Promise<SetData | undefined> {
   const s = await cacheGet<SetData>(key(id));
   return s && s.schema === SET_SCHEMA ? s : undefined;
+}
+
+/** A saved copy from an older app version — used only when a fresh download fails (e.g. the card database is down). */
+export async function getAnyCachedSet(id: string): Promise<SetData | undefined> {
+  return cacheGet<SetData>(key(id));
 }
 
 interface PartResult {
@@ -93,11 +98,23 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
   };
   const main = await loadPart(summary.id, isPromoSet, previous, tick);
   const parts = [main];
+  const partMeta: { name: string; optional?: boolean }[] = [];
   for (const sub of subsets) {
     try {
       parts.push(await loadPart(sub.id, false, previous, tick, sub));
+      partMeta.push({ name: sub.name });
     } catch {
       /* a subset that can't load shouldn't block the main set; it comes back on the next refresh */
+    }
+  }
+  // The era's basic energies, as an optional group (off unless you tick it under "Back of binder").
+  const era = ERA_EXTRAS[main.set.serie?.id ?? ''];
+  if (era && era.id !== summary.id && !isPromoSet) {
+    try {
+      parts.push(await loadPart(era.id, false, previous, tick, era));
+      partMeta.push({ name: era.name, optional: true });
+    } catch {
+      /* optional — try again next refresh */
     }
   }
   onProgress?.(done, Math.max(total, done), 'Adding this set’s promos…');
@@ -114,9 +131,10 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
     seriesName: set.serie?.name ?? '',
     releaseDate: set.releaseDate,
     logo: logoImage(set.logo),
-    total: parts.reduce((a, p) => a + (p.set.cardCount?.total ?? p.set.cards?.length ?? 0), 0),
+    // Optional extras (basic energies) aren't counted in the set's card total.
+    total: parts.filter((_, i) => !partMeta[i - 1]?.optional).reduce((a, p) => a + (p.set.cardCount?.total ?? p.set.cards?.length ?? 0), 0),
     official: set.cardCount?.official ?? set.cards?.length ?? 0,
-    subsets: parts.slice(1).map((p, i) => ({ name: subsets[i].name, count: p.set.cards?.length ?? 0 })),
+    subsets: parts.slice(1).map((p, i) => ({ ...partMeta[i], count: p.set.cards?.length ?? 0 })),
     isPromoSet,
     slots,
     cardsFetchedAt: Date.now(),

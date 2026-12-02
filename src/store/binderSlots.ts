@@ -29,20 +29,39 @@ export function groupLabel(id: string): string {
   return id.replace(/^(promos|subset):/, '');
 }
 
-const memo = new WeakMap<
-  SetData,
-  Map<string, { added: Slot[] | undefined; groupOrder: string[] | undefined; myPrices: Record<string, number> | undefined; slots: Slot[] }>
->();
+/** Groups that start switched off (tick them under "Back of binder"). */
+const OFF_BY_DEFAULT = new Set(['subset:Basic energies']);
 
-export function binderSlots(data: SetData, sc: SetCollection, order: BinderOrder = 'card'): Slot[] {
+export function isGroupShown(sc: SetCollection, groupId: string): boolean {
+  if (groupId === MAIN_GROUP) return true;
+  return sc.groupVisibility?.[groupId] ?? !OFF_BY_DEFAULT.has(groupId);
+}
+
+interface MemoEntry {
+  added: Slot[] | undefined;
+  groupOrder: string[] | undefined;
+  myPrices: Record<string, number> | undefined;
+  groupVisibility: Record<string, boolean> | undefined;
+  slots: Slot[];
+}
+const memo = new WeakMap<SetData, Map<string, MemoEntry>>();
+
+/**
+ * Every pocket in the binder, in order. Groups you've switched off are left out — so they don't count toward
+ * completion, value or the shopping list — unless `includeHidden` is set.
+ */
+export function binderSlots(data: SetData, sc: SetCollection, order: BinderOrder = 'card', includeHidden = false): Slot[] {
   let byOrder = memo.get(data);
   if (!byOrder) memo.set(data, (byOrder = new Map()));
-  const hit = byOrder.get(order);
-  if (hit && hit.added === sc.added && hit.groupOrder === sc.groupOrder && hit.myPrices === sc.myPrices) return hit.slots;
+  const memoKey = `${order}|${includeHidden}`;
+  const hit = byOrder.get(memoKey);
+  if (hit && hit.added === sc.added && hit.groupOrder === sc.groupOrder && hit.myPrices === sc.myPrices && hit.groupVisibility === sc.groupVisibility)
+    return hit.slots;
   const own = new Set(data.slots.map((s) => s.key));
   const added = (sc.added ?? []).filter((s) => !own.has(s.key));
   let slots = sortSlots([...data.slots, ...added], data.isPromoSet, order);
   if (order === 'card') slots = applyGroupOrder(slots, data.isPromoSet, sc.groupOrder);
+  if (!includeHidden) slots = slots.filter((s) => isGroupShown(sc, groupOf(s, data.isPromoSet)));
   // Your own prices replace the market price everywhere (totals, shopping list, pockets).
   const mine = sc.myPrices;
   if (mine && Object.keys(mine).length) {
@@ -50,18 +69,18 @@ export function binderSlots(data: SetData, sc: SetCollection, order: BinderOrder
       mine[s.key] != null ? { ...s, marketPrice: s.price, price: mine[s.key], priceSource: 'mine' as const, priceDate: undefined } : s,
     );
   }
-  byOrder.set(order, { added: sc.added, groupOrder: sc.groupOrder, myPrices: sc.myPrices, slots });
+  byOrder.set(memoKey, { added: sc.added, groupOrder: sc.groupOrder, myPrices: sc.myPrices, groupVisibility: sc.groupVisibility, slots });
   return slots;
 }
 
-/** The groups at the back of the binder, in their current order, with card counts. */
-export function backGroups(data: SetData, sc: SetCollection): { id: string; label: string; count: number }[] {
+/** Every group at the back of the binder (switched on or off), in their current order, with pocket counts. */
+export function backGroups(data: SetData, sc: SetCollection): { id: string; label: string; count: number; shown: boolean }[] {
   const counts = new Map<string, number>();
-  for (const s of binderSlots(data, sc, 'card')) {
+  for (const s of binderSlots(data, sc, 'card', true)) {
     const g = groupOf(s, data.isPromoSet);
     if (g !== MAIN_GROUP) counts.set(g, (counts.get(g) ?? 0) + 1);
   }
-  return [...counts].map(([id, count]) => ({ id, label: groupLabel(id), count }));
+  return [...counts].map(([id, count]) => ({ id, label: groupLabel(id), count, shown: isGroupShown(sc, id) }));
 }
 
 /** Main set first, then the back groups in your order (groups you haven't placed keep their default position). */
@@ -72,7 +91,9 @@ function applyGroupOrder(slots: Slot[], isPromoSet: boolean, groupOrder: string[
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g)!.push(s);
   }
-  const defaults = [...groups.keys()].filter((g) => g !== MAIN_GROUP);
+  // Default: subsets and promos in their natural order, optional extras (energies) at the very back.
+  const keys = [...groups.keys()].filter((g) => g !== MAIN_GROUP);
+  const defaults = [...keys.filter((g) => !OFF_BY_DEFAULT.has(g)), ...keys.filter((g) => OFF_BY_DEFAULT.has(g))];
   const chosen = (groupOrder ?? []).filter((g) => groups.has(g) && g !== MAIN_GROUP);
   const rest = defaults.filter((g) => !chosen.includes(g));
   return [...(groups.get(MAIN_GROUP) ?? []), ...[...chosen, ...rest].flatMap((g) => groups.get(g)!)];

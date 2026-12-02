@@ -35,6 +35,8 @@ export interface SetCollection {
   added?: Slot[];
   /** Your order for the groups at the back of the binder (subsets, promo lists, cards you added). */
   groupOrder?: string[];
+  /** Which back-of-binder groups are in the binder (group id -> shown). Unset = the group's default. */
+  groupVisibility?: Record<string, boolean>;
   /** Your own price for a card (slot key -> USD), used instead of the market price. */
   myPrices?: Record<string, number>;
   /** Sealed products you own: TCGplayer product id -> quantity. */

@@ -81,7 +81,7 @@ export interface SetData {
   official: number;
   isPromoSet: boolean;
   /** Subsets merged into this binder. */
-  subsets?: { name: string; count: number }[];
+  subsets?: { name: string; count: number; optional?: boolean }[];
   slots: Slot[];
   cardsFetchedAt: number;
   pricesFetchedAt: number;

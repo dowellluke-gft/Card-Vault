@@ -144,7 +144,34 @@ async function main() {
   console.log(`Sets without a TCGplayer match (${unmatched.length}): ${unmatched.join(', ')}`);
 }
 
-main().catch((e) => {
-  console.error('Sealed product data was not updated:', e.message);
+// If a data source is down, republish the last good data from the live site rather than publishing none.
+const LIVE = process.env.CARD_VAULT_SITE ?? 'https://dowellluke-gft.github.io/Card-Vault/';
+async function keepLastPublished(dir, url) {
+  const index = await get(`${url}index.json`, 2);
+  if (!index) throw new Error(`no earlier data at ${url}`);
+  await mkdir(dir, { recursive: true });
+  await writeFile(new URL('index.json', dir), JSON.stringify(index));
+  const ids = Array.isArray(index.sets) ? index.sets : Object.keys(index.sets ?? {});
+  let n = 0;
+  await pool(ids, 6, async (id) => {
+    const data = await get(`${url}${encodeURIComponent(id)}.json`, 2).catch(() => null);
+    if (data) {
+      await writeFile(new URL(`${encodeURIComponent(id)}.json`, dir), JSON.stringify(data));
+      n++;
+    }
+  });
+  return n;
+}
+
+main().catch(async (e) => {
+  console.error('Sealed product / price data was not updated:', e.message);
+  for (const [dir, path] of [[OUT, 'data/sealed/'], [PRICES_OUT, 'data/prices/']]) {
+    try {
+      const n = await keepLastPublished(dir, `${LIVE}${path}`);
+      console.log(`Kept the last published ${path} (${n} sets).`);
+    } catch (err) {
+      console.error(`Couldn't keep the last published ${path}:`, err.message);
+    }
+  }
   process.exitCode = 0; // never break the site build
 });

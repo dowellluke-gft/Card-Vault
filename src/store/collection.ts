@@ -449,3 +449,8 @@ export function setMyPrice(setId: string, slotKey: string, price: number | null)
     return { ...sc, myPrices };
   });
 }
+
+/** Include or leave out a back-of-binder group (subset, promo list, energies…). Your marks in it are kept. */
+export function setGroupVisible(setId: string, groupId: string, shown: boolean) {
+  updateSet(setId, (sc) => ({ ...sc, groupVisibility: { ...(sc.groupVisibility ?? {}), [groupId]: shown } }));
+}

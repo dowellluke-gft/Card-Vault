@@ -59,17 +59,21 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
         </div>
       )}
       <div className="top-tags">
-        {mode.kind === 'all' &&
-          (need === 0 ? (
-            <span className="badge-done">✓ Complete</span>
-          ) : (
-            <span className="badge-need">Needs {need}</span>
-          ))}
-        {mode.kind === 'single' && mode.owned && (!slot.image || imgFailed) && <span className="badge-done">✓ Have</span>}
+        <span className="marks">
+          {mode.kind === 'all' &&
+            (need === 0 ? (
+              <span className="mark ok" title={`All ${mode.total} copies have it`}>✓</span>
+            ) : (
+              <span className="mark need" title={`${mode.have} of ${mode.total} copies have it — ${need} still needed`}>{need}</span>
+            ))}
+          {mode.kind === 'single' && mode.owned && (!slot.image || imgFailed) && <span className="mark ok" title="You have this card">✓</span>}
+          {extras > 0 && (
+            <span className="mark spare" title={`${extras} extra (spare) ${extras === 1 ? 'copy' : 'copies'}`}>+{extras}</span>
+          )}
+        </span>
         {mode.kind === 'single' && mode.owned && mode.condition && mode.condition !== 'NM' && (
           <span className="cond" title="Condition (cards are Near Mint unless marked)">{mode.condition}</span>
         )}
-        {extras > 0 && <span className="cond" title={`${extras} extra (spare) ${extras === 1 ? 'copy' : 'copies'}`}>+{extras} extra</span>}
         <button
           className="info-btn"
           aria-label={`Details for ${slot.name}`}
@@ -83,7 +87,7 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
         </button>
       </div>
       <div className="tag-row">
-        {mode.kind === 'all' ? <span className="badge-count">{mode.have} of {mode.total}</span> : <span className="tag" title={slot.variantLabel}>{shortVariant(slot.variantLabel)}</span>}
+        {mode.kind === 'all' ? <span /> : <span className="tag" title={slot.variantLabel}>{shortVariant(slot.variantLabel)}</span>}
         <span className="tag price" title={slot.price == null ? 'No market price available' : slot.priceSource === 'mine' ? 'Your price' : undefined}>
           {slot.price != null ? `${slot.priceSource === 'mine' ? '★ ' : ''}${money(slot.price)}` : '—'}
         </span>

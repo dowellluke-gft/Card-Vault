@@ -390,3 +390,14 @@ h2 { font-size: 18px; }
 .group-check { width: 18px; height: 18px; accent-color: var(--brand); flex: none; cursor: pointer; }
 .group-row.off { background: var(--surface-2); }
 .group-row.off .group-name { color: var(--ink-3); }
+
+/* ---------- Compact status marks on pockets ---------- */
+.top-tags .marks { display: inline-flex; gap: 3px; flex-wrap: wrap; pointer-events: none; }
+.mark {
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11.5px; font-weight: 800; line-height: 1; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35), 0 0 0 2px rgba(255,255,255,.9);
+}
+.mark.ok { background: var(--good); }
+.mark.need { background: var(--bad); }
+.mark.spare { background: #2f9e62; }
+@media (max-width: 760px) { .mark { min-width: 17px; height: 17px; font-size: 10px; padding: 0 4px; } }

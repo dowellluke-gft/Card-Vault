@@ -66,7 +66,9 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
             <span className="badge-need">Needs {need}</span>
           ))}
         {mode.kind === 'single' && mode.owned && (!slot.image || imgFailed) && <span className="badge-done">✓ Have</span>}
-        {mode.kind === 'single' && mode.owned && mode.condition && <span className="cond">{mode.condition}</span>}
+        {mode.kind === 'single' && mode.owned && mode.condition && mode.condition !== 'NM' && (
+          <span className="cond" title="Condition (cards are Near Mint unless marked)">{mode.condition}</span>
+        )}
         {extras > 0 && <span className="cond" title={`${extras} extra (spare) ${extras === 1 ? 'copy' : 'copies'}`}>+{extras} extra</span>}
         <button
           className="info-btn"

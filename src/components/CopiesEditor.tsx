@@ -1,4 +1,5 @@
 import type { Slot } from '../data/types';
+import { confirmChange } from '../lib/confirm';
 import { applyExtraToCopy, setCondition, setExtras, setOwned } from '../store/collection';
 import { CONDITION_NAMES, CONDITIONS, type Condition, type SetCollection } from '../store/types';
 
@@ -13,16 +14,28 @@ export function CopiesEditor({ setId, sc, slot }: { setId: string; sc: SetCollec
         const id = `own-${c.id}`;
         return (
           <div key={c.id} className="check-row">
-            <input id={id} type="checkbox" checked={!!entry} onChange={(e) => setOwned(setId, c.id, slot.key, e.target.checked)} />
+            <input
+              id={id}
+              type="checkbox"
+              checked={!!entry}
+              onChange={async (e) => {
+                const add = e.target.checked;
+                const ok = await confirmChange(
+                  add
+                    ? { title: 'Add this card?', message: `Add #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${c.name}? It will be marked Near Mint.`, confirmLabel: 'Add card' }
+                    : { title: 'Remove this card?', message: `Remove #${slot.localId} ${slot.name} (${slot.variantLabel}) from ${c.name}?`, confirmLabel: 'Remove', danger: true },
+                );
+                if (ok) setOwned(setId, c.id, slot.key, add);
+              }}
+            />
             <label htmlFor={id}>{c.name}</label>
             <select
               className="select"
               aria-label={`Condition in ${c.name}`}
               disabled={!entry}
-              value={entry?.c ?? ''}
+              value={entry?.c ?? 'NM'}
               onChange={(e) => setCondition(setId, c.id, slot.key, (e.target.value || undefined) as Condition | undefined)}
             >
-              <option value="">Condition…</option>
               {CONDITIONS.map((k) => (
                 <option key={k} value={k}>{k} – {CONDITION_NAMES[k]}</option>
               ))}
@@ -51,7 +64,14 @@ export function CopiesEditor({ setId, sc, slot }: { setId: string; sc: SetCollec
           {missingIn.map((c) => c.name).join(', ')} {missingIn.length === 1 ? 'is' : 'are'} missing it.
           <div className="row" style={{ marginTop: 6 }}>
             {missingIn.slice(0, extras).map((c) => (
-              <button key={c.id} className="btn small accent" onClick={() => applyExtraToCopy(setId, slot.key, c.id)}>
+              <button
+                key={c.id}
+                className="btn small accent"
+                onClick={async () => {
+                  if (await confirmChange({ title: 'Move an extra?', message: `Move one spare #${slot.localId} ${slot.name} into ${c.name}?`, confirmLabel: 'Move it' }))
+                    applyExtraToCopy(setId, slot.key, c.id);
+                }}
+              >
                 Move an extra into {c.name}
               </button>
             ))}

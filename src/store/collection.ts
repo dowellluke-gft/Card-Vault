@@ -17,6 +17,9 @@ import {
   type Snapshot,
 } from './types';
 
+/** Every owned card has a condition; new ones start as Near Mint. */
+export const DEFAULT_CONDITION: Condition = 'NM';
+
 let adapter: PersistenceAdapter = new LocalStorageAdapter();
 let state: CollectionState = emptyCollection();
 let ready = false;
@@ -213,7 +216,8 @@ export function isOwned(sc: SetCollection, copyId: string, slotKey: string) {
 export function setOwned(setId: string, copyId: string, slotKey: string, owned: boolean) {
   updateSet(setId, (sc) => {
     const copy = { ...(sc.owned[copyId] ?? {}) };
-    if (owned) copy[slotKey] = copy[slotKey] ?? {};
+    // New cards start as Near Mint; change it any time in the card's details.
+    if (owned) copy[slotKey] = copy[slotKey] ?? { c: DEFAULT_CONDITION };
     else delete copy[slotKey];
     return { ...sc, owned: { ...sc.owned, [copyId]: copy } };
   });
@@ -226,7 +230,7 @@ export function setOwnedMany(setId: string, copyIds: string[], slotKeys: string[
     for (const cid of copyIds) {
       const copy = { ...(next[cid] ?? {}) };
       for (const k of slotKeys) {
-        if (owned) copy[k] = copy[k] ?? {};
+        if (owned) copy[k] = copy[k] ?? { c: DEFAULT_CONDITION };
         else delete copy[k];
       }
       next[cid] = copy;
@@ -242,8 +246,7 @@ export function toggleOwned(setId: string, copyId: string, slotKey: string) {
 export function setCondition(setId: string, copyId: string, slotKey: string, c: Condition | undefined) {
   updateSet(setId, (sc) => {
     const copy = { ...(sc.owned[copyId] ?? {}) };
-    copy[slotKey] = c ? { ...(copy[slotKey] ?? {}), c } : { ...(copy[slotKey] ?? {}), c: undefined };
-    if (!c) delete copy[slotKey].c;
+    copy[slotKey] = { ...(copy[slotKey] ?? {}), c: c ?? DEFAULT_CONDITION };
     return { ...sc, owned: { ...sc.owned, [copyId]: copy } };
   });
 }

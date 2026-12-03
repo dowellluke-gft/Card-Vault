@@ -47,7 +47,13 @@ export function normalize(raw: unknown): CollectionState {
     // (older backups have no sealed products — that's fine)
     sets[id] = {
       copies: s.copies.filter((c) => c && c.id).map((c) => ({ id: String(c.id), name: String(c.name ?? 'Copy') })),
-      owned: s.owned ?? {},
+      // Owned cards without a condition are Near Mint (the default since conditions became required).
+      owned: Object.fromEntries(
+        Object.entries(s.owned ?? {}).map(([copyId, cards]) => [
+          copyId,
+          Object.fromEntries(Object.entries(cards ?? {}).map(([k, e]) => [k, { ...(e ?? {}), c: e?.c ?? 'NM' }])),
+        ]),
+      ),
       extras: s.extras ?? {},
       added: Array.isArray(s.added) ? s.added.filter((x) => x && typeof x.key === 'string') : undefined,
       groupOrder: Array.isArray(s.groupOrder) ? s.groupOrder.filter((x) => typeof x === 'string') : undefined,

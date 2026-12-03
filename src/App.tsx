@@ -3,6 +3,7 @@ import { href, useRoute } from './lib/router';
 import { BackupModal } from './components/BackupModal';
 import { useUpdateAvailable } from './lib/updateCheck';
 import { AccountBar } from './components/Account';
+import { ConfirmHost } from './lib/confirm';
 import { JoinInvite } from './components/JoinInvite';
 import { useStoreStatus } from './store/collection';
 import { Library } from './components/Library';
@@ -46,6 +47,7 @@ export function App() {
         {route.name === 'join' && <JoinInvite code={route.code} />}
       </main>
       {backupOpen && <BackupModal onClose={() => setBackupOpen(false)} />}
+      <ConfirmHost />
       <footer className="footer">
         Card data, images and prices from TCGdex (TCGplayer market prices, USD), with gaps filled from pokemontcg.io.
         Your collection is saved in this browser, and to your account when you're signed in. Card Vault is not affiliated with Nintendo, The Pokémon Company or TCGplayer.

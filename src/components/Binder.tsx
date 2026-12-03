@@ -3,12 +3,13 @@ import { useCatalog } from '../lib/useCatalog';
 import { useSetData } from '../lib/useSetData';
 import { href } from '../lib/router';
 import { year } from '../lib/format';
-import { applyExtraToCopy, setOwnedMany, setBinderOrder, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
+import { applyExtraToCopy, getState, setOwnedMany, setBinderOrder, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
 import { LAYOUTS, type BinderOrder, type Layout } from '../store/types';
 import { backGroups, binderSlots } from '../store/binderSlots';
 import { BackOfBinderModal } from './BackOfBinderModal';
 import { AddCardsModal } from './AddCardsModal';
 import { SealedPanel } from './SealedPanel';
+import { confirmChange, setConfirmChanges, useConfirmChanges } from '../lib/confirm';
 import { useSealed } from '../lib/useSealed';
 import { ALL, ownedCountFor, type CopyView } from '../store/stats';
 import type { Slot } from '../data/types';
@@ -83,6 +84,7 @@ export function Binder({ setId }: { setId: string }) {
   const variants = useMemo(() => [...new Set(all.map((s) => s.variantLabel))].sort(), [all]);
   const [adding, setAdding] = useState(false);
   const [arranging, setArranging] = useState(false);
+  const askFirst = useConfirmChanges();
   const backGroupCount = useMemo(() => (data ? backGroups(data, sc).length : 0), [data, sc]);
 
   const filtered = useMemo(() => {
@@ -124,9 +126,16 @@ export function Binder({ setId }: { setId: string }) {
   }, [data, all, sc]);
 
   const onClick = useCallback(
-    (slot: Slot) => {
-      if (view === ALL) setPanelSlot(slot);
-      else toggleOwned(setId, view, slot.key);
+    async (slot: Slot) => {
+      if (view === ALL) return setPanelSlot(slot);
+      const has = !!getState().sets[setId]?.owned[view]?.[slot.key];
+      const copyName = getState().sets[setId]?.copies.find((c) => c.id === view)?.name ?? 'this copy';
+      const ok = await confirmChange(
+        has
+          ? { title: 'Remove this card?', message: `Remove #${slot.localId} ${slot.name} (${slot.variantLabel}) from ${copyName}?`, confirmLabel: 'Remove', danger: true }
+          : { title: 'Add this card?', message: `Add #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${copyName}? It will be marked Near Mint.`, confirmLabel: 'Add card' },
+      );
+      if (ok) toggleOwned(setId, view, slot.key);
     },
     [setId, view],
   );
@@ -251,6 +260,10 @@ export function Binder({ setId }: { setId: string }) {
               {currentCopyName} · showing {filtered.length} of {all.length} slots ·{' '}
               {view === ALL ? 'Tap a card to mark which copies have it' : 'Tap a card to mark it owned / missing'} · ⓘ for details
             </span>
+            <label className="row small" style={{ gap: 5, marginLeft: 'auto' }} title="Show an “Are you sure?” before cards are added or removed">
+              <input type="checkbox" checked={askFirst} onChange={(e) => setConfirmChanges(e.target.checked)} />
+              Ask before adding/removing
+            </label>
             {extraSuggestions.length > 0 && (
               <button className="btn small accent" onClick={() => setShowExtras(true)}>
                 💡 {extraSuggestions.length} extra{extraSuggestions.length === 1 ? '' : 's'} can fill gaps
@@ -283,7 +296,15 @@ export function Binder({ setId }: { setId: string }) {
                         ? `Clear every card on this page${view === ALL ? ' in all copies' : ''}`
                         : `Mark every card on this page as owned${view === ALL ? ' in all copies' : ''}`
                     }
-                    onClick={() => setOwnedMany(setId, copyIds, pageSlots.map((s) => s.key), !allOwned)}
+                    onClick={async () => {
+                      const where = view === ALL ? 'every copy' : sc.copies.find((c) => c.id === view)?.name ?? 'this copy';
+                      const ok = await confirmChange(
+                        allOwned
+                          ? { title: 'Clear this page?', message: `Remove all ${pageSlots.length} cards on this page from ${where}?`, confirmLabel: 'Clear page', danger: true }
+                          : { title: 'Mark this page?', message: `Add all ${pageSlots.length} cards on this page to ${where}? New cards are marked Near Mint.`, confirmLabel: 'Mark page' },
+                      );
+                      if (ok) setOwnedMany(setId, copyIds, pageSlots.map((s) => s.key), !allOwned);
+                    }}
                   >
                     {allOwned ? '✓ Page complete' : 'Mark page'}
                   </button>
@@ -342,7 +363,14 @@ export function Binder({ setId }: { setId: string }) {
                 <div className="muted small">{slot.variantLabel} · {sc.extras[slot.key]} extra</div>
               </div>
               {missing.slice(0, sc.extras[slot.key]).map((c) => (
-                <button key={c.id} className="btn small accent" onClick={() => applyExtraToCopy(setId, slot.key, c.id)}>
+                <button
+                  key={c.id}
+                  className="btn small accent"
+                  onClick={async () => {
+                    if (await confirmChange({ title: 'Move an extra?', message: `Move one spare #${slot.localId} ${slot.name} into ${c.name}?`, confirmLabel: 'Move it' }))
+                      applyExtraToCopy(setId, slot.key, c.id);
+                  }}
+                >
                   Put in {c.name}
                 </button>
               ))}

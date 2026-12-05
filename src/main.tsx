@@ -5,8 +5,20 @@ import { initCollection } from './store/collection';
 import { initCloud } from './cloud/sync';
 import './styles.css';
 
+function registerServiceWorker() {
+  if (import.meta.env.DEV || !('serviceWorker' in navigator)) return;
+  // Relative to the deployed folder (GitHub Pages /Card-Vault/).
+  const swUrl = `${import.meta.env.BASE_URL}sw.js`;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(swUrl).catch(() => {
+      /* offline or blocked — app still works */
+    });
+  });
+}
+
 initCollection().then(() => {
   void initCloud();
+  registerServiceWorker();
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

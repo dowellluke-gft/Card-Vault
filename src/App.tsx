@@ -5,6 +5,7 @@ import { useUpdateAvailable } from './lib/updateCheck';
 import { AccountBar } from './components/Account';
 import { ConfirmHost } from './lib/confirm';
 import { JoinInvite } from './components/JoinInvite';
+import { InstallHint } from './components/InstallHint';
 import { useStoreStatus } from './store/collection';
 import { Library } from './components/Library';
 import { Binder } from './components/Binder';
@@ -29,6 +30,7 @@ export function App() {
         </nav>
         <AccountBar />
       </header>
+      <InstallHint />
       {updateReady && (
         <div className="update-bar" role="status">
           A new version of Card Vault is ready.
@@ -55,3 +57,4 @@ export function App() {
     </>
   );
 }
+

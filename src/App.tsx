@@ -5,6 +5,7 @@ import { useUpdateAvailable } from './lib/updateCheck';
 import { AccountBar } from './components/Account';
 import { ConfirmHost } from './lib/confirm';
 import { JoinInvite } from './components/JoinInvite';
+import { InstallHint } from './components/InstallHint';
 import { ShareInviteButton } from './components/ShareInvite';
 import { useStoreStatus } from './store/collection';
 import { Library } from './components/Library';
@@ -31,6 +32,7 @@ export function App() {
         <ShareInviteButton />
         <AccountBar />
       </header>
+      <InstallHint />
       {updateReady && (
         <div className="update-bar" role="status">
           A new version of Card Vault is ready.
@@ -57,3 +59,4 @@ export function App() {
     </>
   );
 }
+

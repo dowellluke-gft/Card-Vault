@@ -10,7 +10,7 @@ import { ERA_EXTRAS, SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
 import { HttpError } from './http';
 
-export const SET_SCHEMA = 13;
+export const SET_SCHEMA = 14;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -78,6 +78,15 @@ async function loadPart(
         ? sl
         : { ...sl, subset: subset.name, localId: /^\d+$/.test(sl.localId) ? `${subset.code}${sl.localId}` : sl.localId },
     );
+    // Put the subset in the order a binder guide uses, from the database number in the card's id (so cards kept
+    // from an earlier download are renumbered too).
+    if (subset.renumber) {
+      const map = subset.renumber;
+      slots = slots.map((sl) => {
+        const n = map[sl.cardId.slice(sl.cardId.lastIndexOf('-') + 1)];
+        return sl.subset === subset.name && n ? { ...sl, localId: `${subset.code}${n}` } : sl;
+      });
+    }
   }
   return { set, slots, failedIds, setWide };
 }

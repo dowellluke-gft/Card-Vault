@@ -95,6 +95,9 @@ function fromFlags(card: TdCard): RawVariant[] {
 
 /** Natural sort weight for a card number like "4", "004", "TG05", "SWSH050", "H12". */
 export function numberSortParts(localId: string): [number, string, number] {
+  // The three RGB Rare Mew cards go R, G, B (as printed), not alphabetically.
+  const rgb = ['R', 'G', 'B'].indexOf(localId);
+  if (rgb >= 0) return [2, 'rgb', rgb];
   const m = localId.match(/^([A-Za-z]*)(\d+)([A-Za-z]*)$/);
   if (!m) return [2, localId.toLowerCase(), 0];
   const [, prefix, num, suffix] = m;
@@ -181,6 +184,9 @@ export function sortSlots(slots: Slot[], isPromoSet: boolean, order: 'card' | 's
     // Cards you added by hand go last within their group.
     const ca = a.custom ? 1 : 0, cb = b.custom ? 1 : 0;
     if (ca !== cb) return ca - cb;
+    // Jumbo promos don't fit a binder pocket, so they go after the regular-size promos of their group.
+    const ja = a.promo && isJumbo(a) ? 1 : 0, jb = b.promo && isJumbo(b) ? 1 : 0;
+    if (ja !== jb) return ja - jb;
     const [ga, sa, na] = numberSortParts(a.localId);
     const [gb, sb, nb] = numberSortParts(b.localId);
     if (ga !== gb) return ga - gb;
@@ -189,6 +195,10 @@ export function sortSlots(slots: Slot[], isPromoSet: boolean, order: 'card' | 's
     if (a.cardId !== b.cardId) return a.cardId < b.cardId ? -1 : 1;
     return a.sort - b.sort;
   });
+}
+
+function isJumbo(s: Slot) {
+  return /(^|\.)jumbo(\.|$)/.test(s.variantKey);
 }
 
 /** Some card numbers arrive URL-encoded (e.g. the Unown "?" card as %3F). */

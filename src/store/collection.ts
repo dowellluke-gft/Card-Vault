@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { LocalStorageAdapter, type PersistenceAdapter } from './persistence';
 import type { Slot } from '../data/types';
+import { GUIDE_LAYOUT_REV } from './binderSlots';
 import { RENAMED_CARDS } from '../data/setPromos';
 import {
   emptyCollection,
@@ -403,6 +404,15 @@ export function migrateSlotKeys(setId: string, validKeys: Set<string>, setWideSt
     extras[nk] = (extras[nk] ?? 0) + v;
   }
   if (changed) updateSet(setId, (cur) => ({ ...cur, owned, extras }));
+  // When a set's layout follows a published guide and that layout changes, put its sections back in the
+  // guide's order once (you can rearrange them again afterwards).
+  const rev = GUIDE_LAYOUT_REV[setId];
+  if (rev && (state.sets[setId]?.guideRev ?? 0) < rev) {
+    updateSet(setId, (cur) => {
+      const { groupOrder: _drop, ...rest } = cur;
+      return { ...rest, guideRev: rev };
+    });
+  }
 }
 
 /** Your order for the groups at the back of a set's binder. */

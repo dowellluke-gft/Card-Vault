@@ -13,6 +13,11 @@ export interface SetPromo {
   source: string;
   /** Label shown on the slot before the card database has the card (default "Promo"). */
   label?: string;
+  /**
+   * A printing the card database doesn't list (e.g. a deck-stamped reprint): always one fixed pocket with this
+   * label and picture, never looked up in the database.
+   */
+  fixed?: { label: string; image?: string; tcgplayerId?: number };
 }
 
 export interface SetPromoList {
@@ -20,7 +25,11 @@ export interface SetPromoList {
   group: string;
   fromSet: string;
   promos: SetPromo[];
+  /** Jumbo (oversized) printings of these promos go in this separate group instead (they don't fit a pocket). */
+  jumboGroup?: string;
 }
+
+import { ENERGIES_30TH, VARIANTS_30TH } from './guides/30th';
 
 const mep = (n: number, name: string, source: string): SetPromo => ({
   cardId: `mep-${String(n).padStart(3, '0')}`,
@@ -60,9 +69,11 @@ export const RENAMED_CARDS: Record<string, string> = Object.fromEntries(
 
 export const SET_PROMOS: Record<string, SetPromoList[]> = {
   // Sources: Bulbapedia "MEP Black Star Promos", tcgscreener 30th Celebration card list, pokedexia.
+  // The 30th Celebration binder follows PokéCottage's master set guide (see binderSlots.ts for the section order).
   '30th': [{
     group: '30th Celebration promos',
     fromSet: 'MEP Black Star Promos',
+    jumboGroup: 'Jumbo promos',
     promos: [
       mep(94, 'Alolan Exeggutor', '30th Celebration poster / sticker collection promo'),
       mep(95, 'Lucario', '30th Celebration poster / sticker collection promo'),
@@ -83,7 +94,9 @@ export const SET_PROMOS: Record<string, SetPromoList[]> = {
       mep(110, 'Umbreon ex', '30th Celebration Ultra-Premium Collection (Night) promo'),
     ],
   },
-  { group: 'First Partner promos', fromSet: 'MEP Black Star Promos', promos: FIRST_PARTNERS }],
+  { group: 'First Partner promos', fromSet: 'MEP Black Star Promos', promos: FIRST_PARTNERS },
+  { group: '30th Celebration energies', fromSet: 'Mega Evolution Energy', promos: ENERGIES_30TH },
+  { group: '30th Celebration variants', fromSet: 'Variants', promos: VARIANTS_30TH }],
   // Sources: Bulbapedia "MEP Black Star Promos", Collector's Edge Delta Reign Build & Battle guide, Vaultify set guide.
   me06: [{
     group: 'Delta Reign promos',

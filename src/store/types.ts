@@ -35,6 +35,8 @@ export interface SetCollection {
   added?: Slot[];
   /** Your order for the groups at the back of the binder (subsets, promo lists, cards you added). */
   groupOrder?: string[];
+  /** Which revision of a guide layout (see GUIDE_LAYOUT_REV) this set's section order was last reset to. */
+  guideRev?: number;
   /** Which back-of-binder groups are in the binder (group id -> shown). Unset = the group's default. */
   groupVisibility?: Record<string, boolean>;
   /** Your own price for a card (slot key -> USD), used instead of the market price. */

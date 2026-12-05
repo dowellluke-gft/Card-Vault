@@ -67,6 +67,8 @@ export interface Slot {
   placeholder?: boolean;
   /** A printing the database hasn't listed yet but every similar card in the set has (e.g. a reverse holo). */
   inferred?: boolean;
+  /** Position in a hand-kept list (promos / guide sections): these groups keep the list's order. */
+  listOrder?: number;
   /** Subset this card belongs to (e.g. Classic Collection, Trainer Gallery), shown after the main numbered cards. */
   subset?: string;
 }

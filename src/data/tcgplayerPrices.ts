@@ -100,6 +100,19 @@ function pickListing(s: Slot, candidates: TpCard[], cardHasPlainPrinting: boolea
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
+/** A TCGplayer product's market price, looked up by its product id in these sets' price data. */
+export async function priceByProductId(setIds: string[], productId: number): Promise<{ price: number; date: string } | null> {
+  for (const id of setIds) {
+    const data = await loadCardPrices(id);
+    for (const list of Object.values(data?.cards ?? {})) {
+      const c = list.find((x) => x.id === productId);
+      const v = c && Object.values(c.prices).find((x) => x != null);
+      if (v != null) return { price: Math.round(v * 100) / 100, date: data!.updatedAt };
+    }
+  }
+  return null;
+}
+
 /** Fills `price` (and the TCGplayer product, used for a last-resort picture) on slots that have no price. */
 export async function fillFromTcgplayer(tdSetId: string, slots: Slot[]): Promise<number> {
   if (!slots.some((s) => s.price == null)) return 0;

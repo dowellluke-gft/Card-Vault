@@ -5,7 +5,7 @@ import { href } from '../lib/router';
 import { year } from '../lib/format';
 import { applyExtraToCopy, getState, setOwnedMany, setBinderOrder, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
 import { LAYOUTS, type BinderOrder, type Layout } from '../store/types';
-import { backGroups, binderSlots } from '../store/binderSlots';
+import { pageBreakKeys, backGroups, binderSlots } from '../store/binderSlots';
 import { BackOfBinderModal } from './BackOfBinderModal';
 import { AddCardsModal } from './AddCardsModal';
 import { SealedPanel } from './SealedPanel';
@@ -115,6 +115,12 @@ export function Binder({ setId }: { setId: string }) {
     }
     return out;
   }, [data, all, q, rarity, variant, show, sort, view, sc]);
+
+  // A guide-style binder starts its promos on a fresh page — only when showing every pocket in binder order.
+  const breaks = useMemo(
+    () => (data && order === 'card' && filtered.length === all.length ? pageBreakKeys(data.id, all, data.isPromoSet) : undefined),
+    [data, order, filtered, all],
+  );
 
   // Extras that could fill a gap in another copy.
   const extraSuggestions = useMemo(() => {
@@ -275,6 +281,7 @@ export function Binder({ setId }: { setId: string }) {
             <BinderSpread
               slots={filtered}
               layout={layout}
+              breakBefore={breaks}
               resetKey={`${q}|${rarity}|${variant}|${show}|${sort}|${view}|${order}`}
               cover={
                 <div className="cover-inner">

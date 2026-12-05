@@ -4,9 +4,9 @@ import { mapPool } from './http';
 import { fillMissingPrices } from './pokemontcg';
 import { buildSlots, sortSlots } from './buildSlots';
 import { logoImage, td, withTcgplayerImages } from './tcgdex';
-import { fillFromTcgplayer } from './tcgplayerPrices';
+import { fillFromTcgplayer, priceByProductId } from './tcgplayerPrices';
 import type { SetData, SetSummary, Slot } from './types';
-import { ERA_EXTRAS, SUBSETS, type Subset } from './subsets';
+import { ERA_EXTRAS, NO_ERA_EXTRAS, SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
 import { HttpError } from './http';
 
@@ -118,7 +118,7 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
   }
   // The era's basic energies, as an optional group (off unless you tick it under "Back of binder").
   const era = ERA_EXTRAS[main.set.serie?.id ?? ''];
-  if (era && era.id !== summary.id && !isPromoSet) {
+  if (era && era.id !== summary.id && !isPromoSet && !NO_ERA_EXTRAS.has(summary.id)) {
     try {
       parts.push(await loadPart(era.id, false, previous, tick, era));
       partMeta.push({ name: era.name, optional: true });
@@ -186,8 +186,37 @@ async function loadSetPromos(setId: string, previous: SetData | undefined): Prom
 }
 
 async function loadPromoList(list: SetPromoList, previous: SetData | undefined): Promise<Slot[]> {
-  const parts = await mapPool(list.promos, 4, async (p): Promise<Slot[]> => {
-    const tag = (sl: Slot): Slot => ({ ...sl, promo: true, section: 3, addedFrom: list.fromSet, promoSource: p.source, promoGroup: list.group });
+  const parts = await mapPool(list.promos, 4, async (p, i): Promise<Slot[]> => {
+    const tag = (sl: Slot): Slot => ({
+      ...sl,
+      promo: true,
+      section: 3,
+      addedFrom: list.fromSet,
+      promoSource: p.source,
+      promoGroup: list.jumboGroup && /(^|\.)jumbo(\.|$)/.test(sl.variantKey) ? list.jumboGroup : list.group,
+      listOrder: i,
+    });
+    if (p.fixed) {
+      const slot = tag({
+        key: `${p.cardId}|fixed`,
+        cardId: p.cardId,
+        localId: p.number,
+        name: p.name,
+        rarity: 'Variant',
+        variantKey: 'fixed',
+        variantLabel: p.fixed.label,
+        image: p.fixed.image,
+        price: null,
+        promo: true,
+        sort: 0,
+      });
+      if (p.fixed.tcgplayerId) {
+        slot.tcgplayerProductId = p.fixed.tcgplayerId;
+        const hit = await priceByProductId(['30th', 'mee', 'me01', 'me02', 'me03', 'me04', 'me05'], p.fixed.tcgplayerId);
+        if (hit) Object.assign(slot, { price: hit.price, priceSource: 'tcgplayer' as const, priceDate: hit.date });
+      }
+      return [slot];
+    }
     try {
       const card = await td.card(p.cardId);
       const built = buildSlots(card, true).map(tag);

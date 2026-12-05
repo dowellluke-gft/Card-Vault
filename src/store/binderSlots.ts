@@ -30,7 +30,36 @@ export function groupLabel(id: string): string {
 }
 
 /** Groups that start switched off (tick them under "Back of binder"). */
-const OFF_BY_DEFAULT = new Set(['subset:Basic energies']);
+const OFF_BY_DEFAULT = new Set(['subset:Basic energies', 'promos:Jumbo promos']);
+
+/**
+ * Sets laid out like a published master set guide: the default order of the back-of-binder sections, and the
+ * sections that start on a fresh page (the first of them that appears does). 30th Celebration follows
+ * PokéCottage's guide: main set, Classic Collection, RGB, energies — then, from a new page, promos and variants.
+ */
+const GUIDE_LAYOUT: Record<string, { order: string[]; newPage: string[] }> = {
+  '30th': {
+    order: [
+      'subset:Classic Collection',
+      'lettered:RGB Rare',
+      'promos:30th Celebration energies',
+      'promos:First Partner promos',
+      'promos:30th Celebration promos',
+      'promos:30th Celebration variants',
+      'promos:Jumbo promos',
+    ],
+    newPage: ['promos:First Partner promos', 'promos:30th Celebration promos', 'promos:30th Celebration variants', 'promos:Jumbo promos'],
+  },
+};
+/** Bump to put everyone's sections for that set back in the guide's order once (after the guide changes). */
+export const GUIDE_LAYOUT_REV: Record<string, number> = { '30th': 1 };
+
+/** Keys of the pockets that start a fresh binder page (empty pockets fill the rest of the page before them). */
+export function pageBreakKeys(setId: string, slots: Slot[], isPromoSet: boolean): Set<string> {
+  const groups = GUIDE_LAYOUT[setId]?.newPage;
+  const first = groups && slots.find((s) => groups.includes(groupOf(s, isPromoSet)));
+  return new Set(first ? [first.key] : []);
+}
 
 export function isGroupShown(sc: SetCollection, groupId: string): boolean {
   if (groupId === MAIN_GROUP) return true;
@@ -60,7 +89,7 @@ export function binderSlots(data: SetData, sc: SetCollection, order: BinderOrder
   const own = new Set(data.slots.map((s) => s.key));
   const added = (sc.added ?? []).filter((s) => !own.has(s.key));
   let slots = sortSlots([...data.slots, ...added], data.isPromoSet, order);
-  if (order === 'card') slots = applyGroupOrder(slots, data.isPromoSet, sc.groupOrder);
+  if (order === 'card') slots = applyGroupOrder(slots, data.isPromoSet, sc.groupOrder, GUIDE_LAYOUT[data.id]?.order);
   if (!includeHidden) slots = slots.filter((s) => isGroupShown(sc, groupOf(s, data.isPromoSet)));
   // Your own prices replace the market price everywhere (totals, shopping list, pockets).
   const mine = sc.myPrices;
@@ -84,7 +113,7 @@ export function backGroups(data: SetData, sc: SetCollection): { id: string; labe
 }
 
 /** Main set first, then the back groups in your order (groups you haven't placed keep their default position). */
-function applyGroupOrder(slots: Slot[], isPromoSet: boolean, groupOrder: string[] | undefined): Slot[] {
+function applyGroupOrder(slots: Slot[], isPromoSet: boolean, groupOrder: string[] | undefined, guide?: string[]): Slot[] {
   const groups = new Map<string, Slot[]>();
   for (const s of slots) {
     const g = groupOf(s, isPromoSet);
@@ -93,7 +122,8 @@ function applyGroupOrder(slots: Slot[], isPromoSet: boolean, groupOrder: string[
   }
   // Default: subsets and promos in their natural order, optional extras (energies) at the very back.
   const keys = [...groups.keys()].filter((g) => g !== MAIN_GROUP);
-  const defaults = [...keys.filter((g) => !OFF_BY_DEFAULT.has(g)), ...keys.filter((g) => OFF_BY_DEFAULT.has(g))];
+  const rank = (g: string) => (guide?.includes(g) ? guide.indexOf(g) : (guide?.length ?? 0) + (OFF_BY_DEFAULT.has(g) ? 1 : 0));
+  const defaults = keys.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map((x) => x.g);
   const chosen = (groupOrder ?? []).filter((g) => groups.has(g) && g !== MAIN_GROUP);
   const rest = defaults.filter((g) => !chosen.includes(g));
   return [...(groups.get(MAIN_GROUP) ?? []), ...[...chosen, ...rest].flatMap((g) => groups.get(g)!)];

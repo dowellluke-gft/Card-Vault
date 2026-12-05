@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Slot } from '../data/types';
 import type { Layout } from '../store/types';
 import { ChevronLeft, ChevronRight } from './Icons';
@@ -42,19 +42,34 @@ interface Props {
   cover?: ReactNode;
   /** Optional control under each page (e.g. "mark the whole page"). */
   pageAction?: (pageSlots: Slot[]) => ReactNode;
+  /** Pockets that must start a new page (the rest of the page before them stays empty, like a printed guide). */
+  breakBefore?: Set<string>;
 }
 
 /**
  * Like a real binder: open it and page 1 lies on the right with the inside cover on the left;
  * after that, pages face each other 2–3, 4–5, … On a phone, one page at a time.
  */
-export function BinderSpread({ slots, layout, resetKey, renderPocket, cover, pageAction }: Props) {
+export function BinderSpread({ slots, layout, resetKey, renderPocket, cover, pageAction, breakBefore }: Props) {
   const { cols, rows } = DIMS[layout];
   const perPage = cols * rows;
   const narrow = useNarrow();
   const vh = useViewportHeight();
   const two = !narrow;
-  const pageCount = Math.max(1, Math.ceil(slots.length / perPage));
+  const pageList = useMemo(() => {
+    const out: Slot[][] = [];
+    let cur: Slot[] = [];
+    for (const s of slots) {
+      if (cur.length === perPage || (cur.length && breakBefore?.has(s.key))) {
+        out.push(cur);
+        cur = [];
+      }
+      cur.push(s);
+    }
+    if (cur.length || !out.length) out.push(cur);
+    return out;
+  }, [slots, perPage, breakBefore]);
+  const pageCount = pageList.length;
   const viewCount = two ? 1 + Math.ceil((pageCount - 1) / 2) : pageCount;
   const pageToView = (p: number) => (two ? (p === 0 ? 0 : Math.floor((p + 1) / 2)) : p);
   const firstPageOf = (v: number) => (two ? (v === 0 ? 0 : 2 * v - 1) : v);
@@ -139,7 +154,7 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket, cover, pag
               </div>
             );
           } else {
-            const items = slots.slice(p * perPage, p * perPage + perPage);
+            const items = pageList[p] ?? [];
             const blank = p >= pageCount;
             page = (
               <div key={p} className={`page ${side} ${blank ? 'blank' : ''}`}>

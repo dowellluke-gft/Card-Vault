@@ -58,6 +58,7 @@ export function normalize(raw: unknown): CollectionState {
       added: Array.isArray(s.added) ? s.added.filter((x) => x && typeof x.key === 'string') : undefined,
       groupOrder: Array.isArray(s.groupOrder) ? s.groupOrder.filter((x) => typeof x === 'string') : undefined,
       groupVisibility: s.groupVisibility && typeof s.groupVisibility === 'object' ? s.groupVisibility : undefined,
+      guideRev: typeof s.guideRev === 'number' ? s.guideRev : undefined,
       sealed: s.sealed && typeof s.sealed === 'object' ? s.sealed : undefined,
       myPrices: s.myPrices && typeof s.myPrices === 'object' ? s.myPrices : undefined,
       sealedCustom: Array.isArray(s.sealedCustom) ? s.sealedCustom.filter((x) => x && x.id && x.name) : undefined,

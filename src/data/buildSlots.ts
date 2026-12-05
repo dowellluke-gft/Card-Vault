@@ -184,6 +184,9 @@ export function sortSlots(slots: Slot[], isPromoSet: boolean, order: 'card' | 's
     // Cards you added by hand go last within their group.
     const ca = a.custom ? 1 : 0, cb = b.custom ? 1 : 0;
     if (ca !== cb) return ca - cb;
+    // Hand-kept lists keep their own order.
+    if (a.promoGroup && a.promoGroup === b.promoGroup && a.listOrder != null && b.listOrder != null && a.listOrder !== b.listOrder)
+      return a.listOrder - b.listOrder;
     // Jumbo promos don't fit a binder pocket, so they go after the regular-size promos of their group.
     const ja = a.promo && isJumbo(a) ? 1 : 0, jb = b.promo && isJumbo(b) ? 1 : 0;
     if (ja !== jb) return ja - jb;

@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { createClient, type RealtimeChannel, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { cloudEnabled, SUPABASE_KEY, SUPABASE_URL } from './config';
 import { mergeForSync, isEmptyCollection } from './merge';
+import { appUrl } from '../lib/share';
 import { mergeCollections } from '../store/backup';
 import { LocalStorageAdapter, normalize, type PersistenceAdapter } from '../store/persistence';
 import { applyRemote, getState, onLocalChange, setReadOnly, switchCollection } from '../store/collection';
@@ -307,13 +308,13 @@ export async function signIn(email: string, password: string) {
 }
 
 export async function signUp(email: string, password: string): Promise<'signed-in' | 'confirm-email'> {
-  const { data, error } = await supabase().auth.signUp({ email, password, options: { emailRedirectTo: siteUrl() } });
+  const { data, error } = await supabase().auth.signUp({ email, password, options: { emailRedirectTo: appUrl() } });
   if (error) throw new Error(error.message);
   return data.session ? 'signed-in' : 'confirm-email';
 }
 
 export async function sendPasswordReset(email: string) {
-  const { error } = await supabase().auth.resetPasswordForEmail(email, { redirectTo: siteUrl() });
+  const { error } = await supabase().auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
   if (error) throw new Error(error.message);
 }
 
@@ -328,8 +329,6 @@ export async function signOut() {
   await supabase().auth.signOut();
 }
 
-const siteUrl = () => `${location.origin}${location.pathname}`;
-
 // ---------- sharing ----------
 
 export async function renameCollection(id: string, name: string) {
@@ -343,7 +342,7 @@ export async function createInvite(role: 'viewer' | 'editor'): Promise<string> {
   if (!own) throw new Error('Sign in first');
   const { data, error } = await supabase().from('collection_invites').insert({ collection_id: own.id, role }).select('code').single();
   if (error) throw new Error(error.message);
-  return `${siteUrl()}#/join/${data.code}`;
+  return `${appUrl()}#/join/${data.code}`;
 }
 
 export interface Member {

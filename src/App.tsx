@@ -6,6 +6,7 @@ import { AccountBar } from './components/Account';
 import { ConfirmHost } from './lib/confirm';
 import { JoinInvite } from './components/JoinInvite';
 import { InstallHint } from './components/InstallHint';
+import { ShareInviteButton } from './components/ShareInvite';
 import { useStoreStatus } from './store/collection';
 import { Library } from './components/Library';
 import { Binder } from './components/Binder';
@@ -28,6 +29,7 @@ export function App() {
           <a href={href.shopping()} className={route.name === 'shopping' ? 'active' : ''}>Shopping list</a>
           <button onClick={() => setBackupOpen(true)}>Backup</button>
         </nav>
+        <ShareInviteButton />
         <AccountBar />
       </header>
       <InstallHint />

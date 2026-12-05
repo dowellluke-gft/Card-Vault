@@ -21,7 +21,8 @@ Card Vault is a website. Once it's published (one-time setup below), open
 From then on, every update to the code republishes the site automatically.
 
 > The web address works for anyone who has the link (that's how GitHub Pages works, even for a private
-> repository). Your collection is never on the website. It's saved only in your own browser.
+> repository). By default your collection stays in this browser's storage. If you sign in, it also syncs
+> to your Card Vault account (and any collections shared with you) — see **Accounts & sharing** below.
 
 ## How to use it
 
@@ -93,13 +94,29 @@ so export a backup now and then.
 ```bash
 npm install
 npm run dev      # local dev server
+npm test         # Vitest unit tests
 npm run build    # typecheck + production build into dist/
 ```
 
 - `src/data/`: card data (TCGdex client, variant/price reconciliation, pokemontcg.io gap filler, IndexedDB cache)
 - `src/store/`: your collection: state, stats, snapshots, backup, and `persistence.ts`
 - `src/components/`: UI
+- `src/cloud/`: accounts, sync, merge, sharing
+
+**Local accounts:** Vite does not load `.env.production` during `npm run dev`. Copy `.env.example` to
+`.env.local` (or reuse the values from `.env.production`) and set `VITE_ACCOUNTS=on` so sign-in, sync and
+sharing work locally. The Supabase URL and publishable key are public by design; row-level security in
+`supabase/migrations/` is the access boundary.
+
+**Sealed products & prices:** `public/data/sealed/` and `public/data/prices/` are gitignored and produced by
+CI. For a local build or preview that includes sealed UI data, run:
+
+```bash
+node scripts/build-sealed.mjs
+npm run build   # or: npm run preview after a prior build
+```
 
 **Accounts & sync** (`src/cloud/`): Supabase auth + one JSON document per collection, with a version number for
 safe concurrent saves (per-set merge on conflict) and Supabase Realtime for live updates. Schema and row-level
-security rules are in `supabase/migrations/`. Connection settings live in `.env.production` (public by design).
+security rules are in `supabase/migrations/`. New migrations (for example `004_immutable_collection_keys.sql`)
+must be applied to the live Supabase project after merge — shipping the file alone does not change the database.

@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { normalize } from './persistence';
+
+describe('normalize', () => {
+  it('returns an empty collection for non-objects', () => {
+    expect(normalize(null).sets).toEqual({});
+    expect(normalize('x').expenses).toEqual([]);
+  });
+
+  it('drops sets without copies and fills owned condition defaults', () => {
+    const out = normalize({
+      sets: {
+        bad: { copies: [], owned: {}, extras: {} },
+        ok: {
+          copies: [{ id: 'c1', name: 'Main' }],
+          owned: { c1: { 'a|n': {} } },
+          extras: { 'b|n': 2 },
+        },
+      },
+      expenses: [{ id: 'e1', amount: 1, date: '2026-01-01', setId: null }, { id: 'bad' }],
+      settings: { layout: '4x4' },
+    });
+    expect(Object.keys(out.sets)).toEqual(['ok']);
+    expect(out.sets.ok.owned.c1['a|n']).toEqual({ c: 'NM' });
+    expect(out.sets.ok.extras['b|n']).toBe(2);
+    expect(out.expenses).toHaveLength(1);
+    expect(out.settings.layout).toBe('4x4');
+    expect(out.settings.order).toBe('card');
+    expect(out.schema).toBe(1);
+  });
+
+  it('keeps sealed, myPrices and added cards when present', () => {
+    const out = normalize({
+      sets: {
+        sv1: {
+          copies: [{ id: 'c1' }],
+          owned: {},
+          extras: {},
+          sealed: { '9': 1 },
+          myPrices: { 'a|n': 3.5 },
+          added: [{ key: 'x|custom', cardId: 'x', localId: '1', name: 'Custom', rarity: 'Promo', variantKey: 'custom', variantLabel: 'Normal', price: 1, promo: true, section: 3, sort: 0 }],
+          sealedCustom: [{ id: 'sc1', name: 'ETB', price: 40, qty: 1 }],
+        },
+      },
+    });
+    expect(out.sets.sv1.sealed).toEqual({ '9': 1 });
+    expect(out.sets.sv1.myPrices).toEqual({ 'a|n': 3.5 });
+    expect(out.sets.sv1.added?.[0].key).toBe('x|custom');
+    expect(out.sets.sv1.sealedCustom?.[0].name).toBe('ETB');
+  });
+});

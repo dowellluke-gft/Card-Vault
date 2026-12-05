@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { cloudEnabled } from '../cloud/config';
 import {
   clearNotice,
-  createInvite,
   leaveCollection,
   listSharing,
   openCollection,
@@ -20,6 +19,7 @@ import {
   type Member,
 } from '../cloud/sync';
 import { dateLabel } from '../lib/format';
+import { InviteCreateControls } from './InviteCreate';
 import { Modal } from './Modal';
 
 const ROLE_LABEL = { owner: 'Owner', editor: 'Can edit', viewer: 'Can view' } as const;
@@ -109,7 +109,7 @@ function Notices() {
   );
 }
 
-function AuthModal({ onClose }: { onClose: () => void }) {
+export function AuthModal({ onClose }: { onClose: () => void }) {
   const cloud = useCloud();
   const recovering = cloud.notice === 'recover-password';
   const [mode, setMode] = useState<'in' | 'up' | 'forgot'>('in');
@@ -201,10 +201,6 @@ function SharingModal({ onClose }: { onClose: () => void }) {
   const own = cloud.collections.find((c) => c.role === 'owner');
   const [members, setMembers] = useState<Member[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
-  const [role, setRole] = useState<'viewer' | 'editor'>('editor');
-  const [link, setLink] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   const [name, setName] = useState(own?.name ?? '');
 
   const reload = async () => {
@@ -242,46 +238,7 @@ function SharingModal({ onClose }: { onClose: () => void }) {
           <p className="muted small" style={{ marginTop: 0 }}>
             Create a link and send it to them (text, email…). When they open it and sign in, your collection appears in their account. Each link works once and expires in 14 days.
           </p>
-          <div className="row">
-            <select className="select" value={role} onChange={(e) => setRole(e.target.value as 'viewer' | 'editor')} aria-label="What they can do">
-              <option value="editor">Can edit</option>
-              <option value="viewer">Can view</option>
-            </select>
-            <button
-              className="btn primary"
-              onClick={async () => {
-                setErr(null);
-                setCopied(false);
-                try {
-                  setLink(await createInvite(role));
-                  await reload();
-                } catch (e) {
-                  setErr((e as Error).message);
-                }
-              }}
-            >
-              Create invite link
-            </button>
-          </div>
-          {link && (
-            <div className="row" style={{ marginTop: 8 }}>
-              <input className="input" style={{ flex: 1 }} readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Invite link" />
-              <button
-                className="btn small"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(link);
-                    setCopied(true);
-                  } catch {
-                    /* select-and-copy still works */
-                  }
-                }}
-              >
-                {copied ? '✓ Copied' : 'Copy'}
-              </button>
-            </div>
-          )}
-          {err && <div className="error-box" style={{ marginTop: 8 }}>{err}</div>}
+          <InviteCreateControls onCreated={() => void reload()} />
 
           <h3 className="dh">People with access</h3>
           {!members.length && <p className="muted small">Only you so far.</p>}

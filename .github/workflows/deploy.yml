@@ -28,6 +28,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - run: npm test
       - name: Collect sealed products and prices
         run: node scripts/build-sealed.mjs
       - run: npm run build

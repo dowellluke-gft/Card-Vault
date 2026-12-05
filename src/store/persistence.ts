@@ -1,6 +1,6 @@
-// Where the collection is saved. Today: this browser's local storage.
-// To add cloud sync + login later, implement another PersistenceAdapter (e.g. one that
-// talks to a server for a signed-in user) and pass it to `setAdapter` — nothing else changes.
+// Where the collection is saved on this device (localStorage, or a per-collection
+// cache key when signed in). Cloud sync lives in `src/cloud/` and swaps adapters via
+// `setAdapter` / `switchCollection` — the store itself stays adapter-agnostic.
 import { emptyCollection, type CollectionState } from './types';
 
 export interface PersistenceAdapter {

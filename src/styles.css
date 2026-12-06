@@ -216,11 +216,30 @@ h2 { font-size: 18px; }
 .placeholder .num { font-weight: 800; font-size: clamp(11px, 1.3vw, 16px); }
 .placeholder .nm { font-weight: 650; font-size: clamp(9.5px, .95vw, 12.5px); line-height: 1.2; }
 .placeholder .vr { font-size: clamp(8.5px, .8vw, 11px); color: #6a7282; }
-.tag-row { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; justify-content: space-between; gap: 4px; z-index: 4; pointer-events: none; }
+.tag-row { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; justify-content: space-between; align-items: flex-end; gap: 4px; z-index: 4; pointer-events: none; }
 .tag {
   background: rgba(20,25,40,.78); color: #fff; font-size: clamp(9px, .8vw, 11px); font-weight: 650; padding: 2px 5px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
 }
-.tag.price { background: rgba(255,255,255,.92); color: #1b2233; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.tag.price { background: rgba(255,255,255,.92); color: #1b2233; box-shadow: 0 1px 2px rgba(0,0,0,.2); flex: none; }
+/* Per-copy ownership chips in the All copies binder view */
+.copy-chips {
+  display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; flex: 1; pointer-events: auto;
+  max-width: calc(100% - 42px);
+}
+.copy-chip {
+  border: 0; cursor: pointer; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 5px;
+  font-size: 10px; font-weight: 800; line-height: 1; color: #fff;
+  background: rgba(20,25,40,.55); box-shadow: 0 0 0 1.5px rgba(255,255,255,.85);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.copy-chip.on { background: var(--good); }
+.copy-chip:focus-visible { outline: 2px solid #89a7e0; outline-offset: 1px; }
+.pocket.multi .tag-row { pointer-events: none; }
+.pocket.multi .copy-chips, .pocket.multi .info-btn { pointer-events: auto; }
+@media (max-width: 760px) {
+  .copy-chip { min-width: 16px; height: 16px; font-size: 9px; padding: 0 4px; }
+  .copy-chips { gap: 2px; max-width: calc(100% - 36px); }
+}
 .top-tags { position: absolute; left: 6px; right: 6px; top: 6px; display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; z-index: 4; }
 .badge-need { background: var(--bad); color: #fff; font-size: clamp(9px, .8vw, 11px); font-weight: 750; padding: 2px 6px; border-radius: 5px; pointer-events: none; }
 .badge-done { background: var(--good); color: #fff; font-size: clamp(9px, .8vw, 11px); font-weight: 750; padding: 2px 6px; border-radius: 5px; pointer-events: none; }

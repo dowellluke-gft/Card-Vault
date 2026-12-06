@@ -11,7 +11,7 @@ import { AddCardsModal } from './AddCardsModal';
 import { SealedPanel } from './SealedPanel';
 import { confirmChange, setConfirmChanges, useConfirmChanges } from '../lib/confirm';
 import { useSealed } from '../lib/useSealed';
-import { ALL, ownedCountFor, type CopyView } from '../store/stats';
+import { ALL, defaultCopyView, ownedCountFor, resolveCopyView, type CopyView } from '../store/stats';
 import type { Slot } from '../data/types';
 import { BackIcon, SearchIcon } from './Icons';
 import { SetLogo } from './SetLogo';
@@ -59,9 +59,9 @@ export function Binder({ setId }: { setId: string }) {
   const sc = setCollectionOf(collection, setId);
   const layout = collection.settings.layout;
 
-  const [viewRaw, setView] = useSessionState<CopyView>(`cv:view:${setId}`, sc.copies[0].id);
-  // Fall back to a valid view if the remembered copy was removed.
-  const view: CopyView = viewRaw === ALL ? (sc.copies.length > 1 ? ALL : sc.copies[0].id) : sc.copies.some((c) => c.id === viewRaw) ? viewRaw : sc.copies[0].id;
+  // Multi-copy sets open on "All copies"; sessionStorage remembers the last pick per set.
+  const [viewRaw, setView] = useSessionState<CopyView>(`cv:view:${setId}`, defaultCopyView(sc));
+  const view = resolveCopyView(viewRaw, sc);
   const [show, setShow] = useSessionState<Show>(`cv:show:${setId}`, 'all');
   const [sort, setSort] = useSessionState<Sort>(`cv:sort:${setId}`, 'set');
   const [tab, setTab] = useSessionState<'cards' | 'sealed'>(`cv:tab:${setId}`, 'cards');
@@ -144,6 +144,20 @@ export function Binder({ setId }: { setId: string }) {
       if (ok) toggleOwned(setId, view, slot.key);
     },
     [setId, view],
+  );
+  const onToggleCopy = useCallback(
+    async (slot: Slot, copyId: string) => {
+      const scNow = getState().sets[setId];
+      const copyName = scNow?.copies.find((c) => c.id === copyId)?.name ?? 'this copy';
+      const has = !!scNow?.owned[copyId]?.[slot.key];
+      const ok = await confirmChange(
+        has
+          ? { title: 'Remove this card?', message: `Remove #${slot.localId} ${slot.name} (${slot.variantLabel}) from ${copyName}?`, confirmLabel: 'Remove', danger: true }
+          : { title: 'Add this card?', message: `Add #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${copyName}? It will be marked Near Mint.`, confirmLabel: 'Add card' },
+      );
+      if (ok) toggleOwned(setId, copyId, slot.key);
+    },
+    [setId],
   );
   const onInfo = useCallback((slot: Slot) => setDetailSlot(slot), []);
 
@@ -264,7 +278,10 @@ export function Binder({ setId }: { setId: string }) {
           <div className="row small muted" style={{ margin: '0 2px 10px' }}>
             <span>
               {currentCopyName} · showing {filtered.length} of {all.length} slots ·{' '}
-              {view === ALL ? 'Tap a card to mark which copies have it' : 'Tap a card to mark it owned / missing'} · ⓘ for details
+              {view === ALL
+                ? 'Tap a copy chip to mark that binder, or tap the card for all copies / extras'
+                : 'Tap a card to mark it owned / missing'}{' '}
+              · ⓘ for details
             </span>
             <label className="row small" style={{ gap: 5, marginLeft: 'auto' }} title="Show an “Are you sure?” before cards are added or removed">
               <input type="checkbox" checked={askFirst} onChange={(e) => setConfirmChanges(e.target.checked)} />
@@ -323,11 +340,17 @@ export function Binder({ setId }: { setId: string }) {
                   extras={sc.extras[s.key] ?? 0}
                   mode={
                     view === ALL
-                      ? { kind: 'all', have: ownedCountFor(sc, s.key), total: sc.copies.length }
+                      ? {
+                          kind: 'all',
+                          have: ownedCountFor(sc, s.key),
+                          total: sc.copies.length,
+                          copies: sc.copies.map((c) => ({ id: c.id, name: c.name, owned: !!sc.owned[c.id]?.[s.key] })),
+                        }
                       : { kind: 'single', owned: !!sc.owned[view]?.[s.key], condition: sc.owned[view]?.[s.key]?.c }
                   }
                   onClick={onClick}
                   onInfo={onInfo}
+                  onToggleCopy={view === ALL ? onToggleCopy : undefined}
                 />
               )}
             />

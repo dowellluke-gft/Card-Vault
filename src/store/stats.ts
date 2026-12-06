@@ -6,6 +6,27 @@ import { binderSlots } from './binderSlots';
 export const ALL = 'all';
 export type CopyView = string; // a copy id, or ALL
 
+/** First open of a multi-copy set lands on "All copies"; a single-copy set stays on that copy. */
+export function defaultCopyView(sc: Pick<SetCollection, 'copies'>): CopyView {
+  return sc.copies.length > 1 ? ALL : sc.copies[0]?.id ?? 'c1';
+}
+
+/** Keep a remembered view if it still exists; otherwise fall back to the default. */
+export function resolveCopyView(viewRaw: CopyView, sc: Pick<SetCollection, 'copies'>): CopyView {
+  if (viewRaw === ALL) return sc.copies.length > 1 ? ALL : sc.copies[0]?.id ?? 'c1';
+  if (sc.copies.some((c) => c.id === viewRaw)) return viewRaw;
+  return defaultCopyView(sc);
+}
+
+/** Compact label for a copy chip on a pocket (e.g. "Copy 2" → "2", long names truncated). */
+export function shortCopyLabel(name: string, index: number): string {
+  const trimmed = name.trim();
+  if (!trimmed) return String(index + 1);
+  const numbered = /^copy\s+(\d+)$/i.exec(trimmed);
+  if (numbered) return numbered[1];
+  return trimmed.length <= 6 ? trimmed : `${trimmed.slice(0, 5)}…`;
+}
+
 export interface SetStats {
   ownedCount: number;
   totalCount: number;

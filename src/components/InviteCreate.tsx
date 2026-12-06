@@ -1,10 +1,10 @@
 import { useState } from 'react';
+import { DEFAULT_INVITE_ROLE } from '../cloud/invites';
 import { createInvite } from '../cloud/sync';
 import { canNativeShare, copyText, shareOrCopy } from '../lib/share';
 
-/** Role picker + create/copy/share for a single-use 14-day invite link (`#/join/<code>`). */
+/** Create/copy/share a single-use 14-day view-only invite link (`#/join/<code>`). */
 export function InviteCreateControls({ onCreated }: { onCreated?: (link: string) => void }) {
-  const [role, setRole] = useState<'viewer' | 'editor'>('editor');
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -14,10 +14,6 @@ export function InviteCreateControls({ onCreated }: { onCreated?: (link: string)
   return (
     <div className="invite-create">
       <div className="row">
-        <select className="select" value={role} onChange={(e) => setRole(e.target.value as 'viewer' | 'editor')} aria-label="What they can do">
-          <option value="editor">Can edit</option>
-          <option value="viewer">Can view</option>
-        </select>
         <button
           className="btn primary"
           disabled={busy}
@@ -26,7 +22,7 @@ export function InviteCreateControls({ onCreated }: { onCreated?: (link: string)
             setCopied(false);
             setBusy(true);
             try {
-              const next = await createInvite(role);
+              const next = await createInvite(DEFAULT_INVITE_ROLE);
               setLink(next);
               onCreated?.(next);
             } catch (e) {
@@ -36,9 +32,12 @@ export function InviteCreateControls({ onCreated }: { onCreated?: (link: string)
             }
           }}
         >
-          {busy ? 'Creating…' : 'Create invite link'}
+          {busy ? 'Creating…' : 'Create view-only invite link'}
         </button>
       </div>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>
+        Links are view-only. Each works once and expires in 14 days.
+      </p>
       {link && (
         <div className="row" style={{ marginTop: 8 }}>
           <input className="input" style={{ flex: 1 }} readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Invite link" />

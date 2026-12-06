@@ -577,3 +577,69 @@ h2 { font-size: 18px; }
 .mark.need { background: var(--bad); }
 .mark.spare { background: #2f9e62; }
 @media (max-width: 760px) { .mark { min-width: 17px; height: 17px; font-size: 10px; padding: 0 4px; } }
+
+/* ---------- Nav activity badge ---------- */
+.nav a { display: inline-flex; align-items: center; gap: 6px; }
+.nav-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+  background: var(--accent); color: #2b1c00; font-size: 11px; font-weight: 800; line-height: 1;
+}
+
+/* ---------- 44px touch targets ---------- */
+.btn.touch {
+  min-height: 44px; min-width: 44px; padding: 10px 14px;
+}
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; z-index: 80; left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  max-width: min(520px, calc(100vw - 24px));
+  background: #1b2233; color: #fff; padding: 12px 14px; border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.28); font-size: 14px; font-weight: 550;
+}
+.toast .btn { flex: none; }
+
+/* ---------- Shopping actions ---------- */
+.shop-actions {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end;
+}
+.shop-buy-mobile { display: none; margin-top: 8px; }
+
+/* ---------- Activity tab ---------- */
+.activity-pending { padding: 14px; margin-bottom: 14px; border-color: #e8c07a; background: linear-gradient(180deg, #fff8ec, #fff); }
+.activity-list { list-style: none; margin: 0; padding: 0; }
+.activity-item {
+  display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap;
+  padding: 12px 14px; border-bottom: 1px solid var(--line);
+}
+.activity-item:last-child { border-bottom: 0; }
+.activity-item.pending { background: #fffaf0; }
+.activity-item-body { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.activity-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- Per-card activity ---------- */
+.card-activity { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.card-activity li {
+  display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap;
+  padding: 8px 10px; background: var(--surface-2); border-radius: 8px;
+}
+.card-activity-main { flex: 1 1 180px; min-width: 0; }
+
+@media (max-width: 640px) {
+  .shop-buy-mobile { display: block; }
+  .shop-buy-mobile .btn.touch { width: 100%; }
+  /* Purchased lives under the card on small screens; keep marketplace links in the actions column */
+  .shop-actions .btn.touch { display: none; }
+  .nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: min(100%, calc(100vw - 120px));
+    scrollbar-width: none;
+  }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a, .nav button { padding: 8px 10px; min-height: 44px; flex: none; }
+}

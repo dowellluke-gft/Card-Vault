@@ -1,12 +1,21 @@
 import type { Slot } from '../data/types';
 import { confirmChange } from '../lib/confirm';
 import { applyExtraToCopy, setCondition, setExtras, setOwned } from '../store/collection';
+import type { ActivityCardMeta } from '../store/activity';
 import { CONDITION_NAMES, CONDITIONS, type Condition, type SetCollection } from '../store/types';
 
 /** Checkbox per copy (+ condition), and spare "extras" for one card. */
-export function CopiesEditor({ setId, sc, slot }: { setId: string; sc: SetCollection; slot: Slot }) {
+export function CopiesEditor({ setId, setName, sc, slot }: { setId: string; setName?: string; sc: SetCollection; slot: Slot }) {
   const extras = sc.extras[slot.key] ?? 0;
   const missingIn = sc.copies.filter((c) => !sc.owned[c.id]?.[slot.key]);
+  const meta: ActivityCardMeta = {
+    setName: setName ?? setId,
+    cardName: slot.name,
+    localId: slot.localId,
+    variantLabel: slot.variantLabel,
+    rarity: slot.rarity,
+    price: slot.price,
+  };
   return (
     <div>
       {sc.copies.map((c) => {
@@ -25,7 +34,7 @@ export function CopiesEditor({ setId, sc, slot }: { setId: string; sc: SetCollec
                     ? { title: 'Add this card?', message: `Add #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${c.name}? It will be marked Near Mint.`, confirmLabel: 'Add card' }
                     : { title: 'Remove this card?', message: `Remove #${slot.localId} ${slot.name} (${slot.variantLabel}) from ${c.name}?`, confirmLabel: 'Remove', danger: true },
                 );
-                if (ok) setOwned(setId, c.id, slot.key, add);
+                if (ok) setOwned(setId, c.id, slot.key, add, meta);
               }}
             />
             <label htmlFor={id}>{c.name}</label>
@@ -69,7 +78,7 @@ export function CopiesEditor({ setId, sc, slot }: { setId: string; sc: SetCollec
                 className="btn small accent"
                 onClick={async () => {
                   if (await confirmChange({ title: 'Move an extra?', message: `Move one spare #${slot.localId} ${slot.name} into ${c.name}?`, confirmLabel: 'Move it' }))
-                    applyExtraToCopy(setId, slot.key, c.id);
+                    applyExtraToCopy(setId, slot.key, c.id, meta);
                 }}
               >
                 Move an extra into {c.name}

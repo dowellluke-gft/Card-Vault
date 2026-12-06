@@ -6,6 +6,8 @@ import { year } from '../lib/format';
 import { applyExtraToCopy, getState, setOwnedMany, setBinderOrder, setCollectionOf, setLayout, toggleOwned, useCollection } from '../store/collection';
 import { LAYOUTS, type BinderOrder, type Layout } from '../store/types';
 import { pageBreakKeys, backGroups, binderSlots } from '../store/binderSlots';
+import { binderLocation } from '../store/binderLocation';
+import type { ActivityCardMeta } from '../store/activity';
 import { BackOfBinderModal } from './BackOfBinderModal';
 import { AddCardsModal } from './AddCardsModal';
 import { SealedPanel } from './SealedPanel';
@@ -132,6 +134,25 @@ export function Binder({ setId }: { setId: string }) {
       .filter((x) => x.missing.length > 0);
   }, [data, all, sc]);
 
+  const setDisplayName = summary?.name ?? setId;
+  const slotMeta = useCallback(
+    (slot: Slot): ActivityCardMeta => {
+      const loc = binderLocation(all, slot.key, layout, breaks);
+      return {
+        setName: setDisplayName,
+        cardName: slot.name,
+        localId: slot.localId,
+        variantLabel: slot.variantLabel,
+        rarity: slot.rarity,
+        price: slot.price,
+        page: loc?.page,
+        pocket: loc?.pocket,
+        locationLabel: loc?.label,
+      };
+    },
+    [all, layout, breaks, setDisplayName],
+  );
+
   const onClick = useCallback(
     async (slot: Slot) => {
       if (view === ALL) return setPanelSlot(slot);
@@ -142,9 +163,9 @@ export function Binder({ setId }: { setId: string }) {
           ? { title: 'Remove this card?', message: `Remove #${slot.localId} ${slot.name} (${slot.variantLabel}) from ${copyName}?`, confirmLabel: 'Remove', danger: true }
           : { title: 'Add this card?', message: `Add #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${copyName}? It will be marked Near Mint.`, confirmLabel: 'Add card' },
       );
-      if (ok) toggleOwned(setId, view, slot.key);
+      if (ok) toggleOwned(setId, view, slot.key, slotMeta(slot));
     },
-    [setId, view],
+    [setId, view, slotMeta],
   );
   const onToggleCopy = useCallback(
     async (slot: Slot, copyId: string) => {
@@ -156,9 +177,9 @@ export function Binder({ setId }: { setId: string }) {
           ? { title: 'Remove this card?', message: `Remove #${slot.localId} ${slot.name} (${slot.variantLabel}) from ${copyName}?`, confirmLabel: 'Remove', danger: true }
           : { title: 'Add this card?', message: `Add #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${copyName}? It will be marked Near Mint.`, confirmLabel: 'Add card' },
       );
-      if (ok) toggleOwned(setId, copyId, slot.key);
+      if (ok) toggleOwned(setId, copyId, slot.key, slotMeta(slot));
     },
-    [setId],
+    [setId, slotMeta],
   );
   const onInfo = useCallback((slot: Slot) => setDetailSlot(slot), []);
 
@@ -328,7 +349,10 @@ export function Binder({ setId }: { setId: string }) {
                           ? { title: 'Clear this page?', message: `Remove all ${pageSlots.length} cards on this page from ${where}?`, confirmLabel: 'Clear page', danger: true }
                           : { title: 'Mark this page?', message: `Add all ${pageSlots.length} cards on this page to ${where}? New cards are marked Near Mint.`, confirmLabel: 'Mark page' },
                       );
-                      if (ok) setOwnedMany(setId, copyIds, pageSlots.map((s) => s.key), !allOwned);
+                      if (ok) {
+                        const metaByKey = Object.fromEntries(pageSlots.map((s) => [s.key, slotMeta(s)]));
+                        setOwnedMany(setId, copyIds, pageSlots.map((s) => s.key), !allOwned, metaByKey);
+                      }
                     }}
                   >
                     {allOwned ? '✓ Page complete' : 'Mark page'}
@@ -373,7 +397,7 @@ export function Binder({ setId }: { setId: string }) {
       {panelSlot && (
         <Modal title={`#${panelSlot.localId} ${panelSlot.name}`} onClose={() => setPanelSlot(null)}>
           <div className="muted small" style={{ marginTop: -6, marginBottom: 10 }}>{panelSlot.variantLabel} — which copies have this card?</div>
-          <CopiesEditor setId={setId} sc={sc} slot={panelSlot} />
+          <CopiesEditor setId={setId} setName={summary.name} sc={sc} slot={panelSlot} />
           <div className="row" style={{ marginTop: 12 }}>
             <button className="btn small" onClick={() => { setDetailSlot(panelSlot); setPanelSlot(null); }}>Card details & prices</button>
             <div className="spacer" />
@@ -407,7 +431,7 @@ export function Binder({ setId }: { setId: string }) {
                   className="btn small accent"
                   onClick={async () => {
                     if (await confirmChange({ title: 'Move an extra?', message: `Move one spare #${slot.localId} ${slot.name} into ${c.name}?`, confirmLabel: 'Move it' }))
-                      applyExtraToCopy(setId, slot.key, c.id);
+                      applyExtraToCopy(setId, slot.key, c.id, slotMeta(slot));
                   }}
                 >
                   Put in {c.name}

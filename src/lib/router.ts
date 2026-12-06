@@ -5,6 +5,7 @@ export type Route =
   | { name: 'library' }
   | { name: 'set'; id: string }
   | { name: 'shopping' }
+  | { name: 'activity' }
   | { name: 'join'; code: string };
 
 function parse(hash: string): Route {
@@ -13,6 +14,7 @@ function parse(hash: string): Route {
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'set' && parts[1]) return { name: 'set', id: parts[1] };
   if (parts[0] === 'shopping') return { name: 'shopping' };
+  if (parts[0] === 'activity') return { name: 'activity' };
   if (parts[0] === 'join' && parts[1]) return { name: 'join', code: parts[1] };
   return { name: 'library' };
 }
@@ -34,4 +36,5 @@ export const href = {
   library: () => '#/',
   set: (id: string) => `#/set/${encodeURIComponent(id)}`,
   shopping: () => '#/shopping',
+  activity: () => '#/activity',
 };

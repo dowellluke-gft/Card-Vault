@@ -103,7 +103,7 @@ export function SealedPanel({ setId, setName, sc, data }: { setId: string; setNa
                       )}
                     </div>
                     <div className="row" style={{ justifyContent: 'space-between' }}>
-                      <Qty value={qty} label={p.name} onChange={(n) => setSealedQty(setId, String(p.id), n)} />
+                      <Qty value={qty} label={p.name} onChange={(n) => setSealedQty(setId, String(p.id), n, { name: p.name, setName })} />
                       {qty > 0 && p.price != null && <span className="small muted">= {money(qty * p.price)}</span>}
                     </div>
                   </div>
@@ -126,8 +126,8 @@ export function SealedPanel({ setId, setName, sc, data }: { setId: string; setNa
                   <div className="sealed-name">{c.name}</div>
                   <b>{c.price != null ? money(c.price) : 'No price'}</b>
                   <div className="row" style={{ justifyContent: 'space-between' }}>
-                    <Qty value={c.qty} label={c.name} onChange={(n) => updateCustomSealed(setId, c.id, { qty: Math.max(0, n) })} />
-                    <button className="btn small ghost danger" onClick={() => removeCustomSealed(setId, c.id)}>Remove</button>
+                    <Qty value={c.qty} label={c.name} onChange={(n) => updateCustomSealed(setId, c.id, { qty: Math.max(0, n) }, { setName })} />
+                    <button className="btn small ghost danger" onClick={() => removeCustomSealed(setId, c.id, { setName })}>Remove</button>
                   </div>
                 </div>
               </div>
@@ -140,7 +140,7 @@ export function SealedPanel({ setId, setName, sc, data }: { setId: string; setNa
           onSubmit={(e) => {
             e.preventDefault();
             if (!customValid) return;
-            addCustomSealed(setId, { name: custom.name.trim(), price: customPrice == null ? null : Math.round(customPrice * 100) / 100, qty: 1 });
+            addCustomSealed(setId, { name: custom.name.trim(), price: customPrice == null ? null : Math.round(customPrice * 100) / 100, qty: 1 }, { setName });
             setCustom({ name: '', price: '' });
           }}
         >

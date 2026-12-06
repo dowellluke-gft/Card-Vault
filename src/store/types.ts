@@ -1,4 +1,5 @@
 import type { Slot } from '../data/types';
+import type { ActivityEntry } from './activity';
 
 // Your collection — everything you enter. Stored on this device and exported/imported as a backup.
 
@@ -45,6 +46,12 @@ export interface SetCollection {
   sealed?: Record<string, number>;
   /** Sealed products you added yourself (not in TCGplayer's list for this set). */
   sealedCustom?: CustomSealed[];
+  /**
+   * Slot keys hidden from the shopping list without owning them (rare: dismiss after
+   * every copy already owns the card, or a stale line). Owning a slot removes it from
+   * the list naturally — no flag needed for a normal purchase.
+   */
+  shoppingDismissed?: Record<string, true>;
   updatedAt: number;
 }
 
@@ -88,6 +95,11 @@ export interface Settings {
 }
 
 export interface CollectionState {
+  /**
+   * Persisted document version. Stays at 1 for additive optional fields (activity,
+   * shoppingDismissed, deletedExpenseIds, …) so older clients keep loading; bump only
+   * for breaking shape changes that need a real migration.
+   */
   schema: 1;
   sets: Record<string, SetCollection>;
   expenses: Expense[];
@@ -95,6 +107,8 @@ export interface CollectionState {
   settings: Settings;
   /** Expenses you deleted (so syncing with another device doesn't bring them back). */
   deletedExpenseIds?: string[];
+  /** Purchase / place-in-binder activity log (syncs with the collection JSON). */
+  activity?: ActivityEntry[];
   updatedAt: number;
 }
 
@@ -104,5 +118,6 @@ export const emptyCollection = (): CollectionState => ({
   expenses: [],
   snapshots: [],
   settings: { layout: '3x3', order: 'card' },
+  activity: [],
   updatedAt: Date.now(),
 });

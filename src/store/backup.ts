@@ -240,6 +240,14 @@ export function mergeCollections(current: CollectionState, incoming: CollectionS
   const snaps = new Map(out.snapshots.map((s) => [snapKey(s), s]));
   for (const s of incoming.snapshots) if (!snaps.has(snapKey(s))) snaps.set(snapKey(s), s);
   out.snapshots = [...snaps.values()].sort((a, b) => a.at - b.at);
+  const actHave = new Set((out.activity ?? []).map((e) => e.id));
+  for (const e of incoming.activity ?? []) {
+    if (!actHave.has(e.id)) {
+      (out.activity ??= []).push(e);
+      actHave.add(e.id);
+    }
+  }
+  if (out.activity) out.activity.sort((a, b) => a.at - b.at);
   return out;
 }
 

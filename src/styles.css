@@ -322,6 +322,24 @@ h2 { font-size: 18px; }
   -webkit-tap-highlight-color: transparent;
 }
 .close-x:hover { background: #e6e3dc; }
+.modal-nav {
+  display: inline-flex; align-items: center; gap: 4px;
+  flex: none;
+}
+.modal-nav-btn {
+  border: 0; background: #f0eee9; color: var(--ink);
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  border-radius: 50%; cursor: pointer; padding: 0;
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+}
+.modal-nav-btn:hover:not(:disabled) { background: #e6e3dc; }
+.modal-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.modal-nav-btn svg { width: 20px; height: 20px; }
 .modal-body {
   flex: 1 1 auto;
   min-height: 0;

@@ -10,7 +10,13 @@ import { ERA_EXTRAS, NO_ERA_EXTRAS, SUBSETS, type Subset } from './subsets';
 import { SET_PROMOS, type SetPromoList } from './setPromos';
 import { HttpError } from './http';
 
-export const SET_SCHEMA = 14;
+/**
+ * Bump whenever the *composition* of a set's pockets changes (promo lists, fixed variants,
+ * subsets, era-extras exclusions, jumbo splits, guide-driven groups, etc.). Matching schema is
+ * what lets IndexedDB keep serving a cached set; forgetting to bump leaves browsers on the old
+ * pocket list until a manual refresh or the daily price update.
+ */
+export const SET_SCHEMA = 15;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;

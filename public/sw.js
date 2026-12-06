@@ -2,8 +2,9 @@
  * Hashed Vite assets: cache-first. HTML + sealed/price data: network-first.
  * Leaves updateCheck.ts (fetch index.html?v=… with cache:'no-store') working. */
 
-const SHELL = 'card-vault-shell-v1';
-const ASSETS = 'card-vault-assets-v1';
+// Bump these when the install shell or caching policy changes so activate drops old caches.
+const SHELL = 'card-vault-shell-v2';
+const ASSETS = 'card-vault-assets-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

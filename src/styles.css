@@ -527,6 +527,29 @@ h2 { font-size: 18px; }
 }
 .share-section { display: flex; flex-direction: column; gap: 6px; }
 .share-section + .share-section { padding-top: 12px; border-top: 1px solid var(--line); }
+.sharing-access { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.invite-row { align-items: flex-start; }
+.invite-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 2px; }
+.invite-code {
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.invite-status {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.invite-status-pending { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); background: color-mix(in srgb, var(--brand) 10%, transparent); }
+.invite-status-used { color: var(--ink-3); }
+.invite-status-expired { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 @media (max-width: 640px) {
   .share-invite-btn { padding: 4px 8px; font-size: 12px; }
   /* Fixed to the viewport so the panel isn’t clipped when the button sits mid-header. */

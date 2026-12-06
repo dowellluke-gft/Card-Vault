@@ -337,10 +337,17 @@ export async function renameCollection(id: string, name: string) {
   set({ collections: cs.collections.map((c) => (c.id === id ? { ...c, name } : c)) });
 }
 
-export async function createInvite(role: 'viewer' | 'editor'): Promise<string> {
+/** Creates a single-use invite. UI path is always view-only; existing editor invites in the DB still accept. */
+export async function createInvite(role: 'viewer' | 'editor' = 'viewer'): Promise<string> {
   const own = cs.collections.find((c) => c.role === 'owner');
   if (!own) throw new Error('Sign in first');
-  const { data, error } = await supabase().from('collection_invites').insert({ collection_id: own.id, role }).select('code').single();
+  // App UI only offers view access; force viewer so callers cannot accidentally create editor invites.
+  const inviteRole = role === 'editor' ? 'viewer' : role;
+  const { data, error } = await supabase()
+    .from('collection_invites')
+    .insert({ collection_id: own.id, role: inviteRole })
+    .select('code')
+    .single();
   if (error) throw new Error(error.message);
   return `${appUrl()}#/join/${data.code}`;
 }
@@ -359,10 +366,13 @@ export interface Invite {
 
 export async function listSharing(collectionId: string): Promise<{ members: Member[]; invites: Invite[] }> {
   const db = supabase();
-  const [{ data: members }, { data: invites }] = await Promise.all([
+  const [{ data: members, error: membersErr }, { data: invites, error: invitesErr }] = await Promise.all([
     db.from('collection_members').select('user_id, email, role').eq('collection_id', collectionId),
-    db.from('collection_invites').select('code, role, expires_at, used_at').eq('collection_id', collectionId).is('used_at', null),
+    // Owners need pending + used + expired so they can manage and see status.
+    db.from('collection_invites').select('code, role, expires_at, used_at').eq('collection_id', collectionId),
   ]);
+  if (membersErr) throw new Error(membersErr.message);
+  if (invitesErr) throw new Error(invitesErr.message);
   return { members: (members ?? []) as Member[], invites: (invites ?? []) as Invite[] };
 }
 

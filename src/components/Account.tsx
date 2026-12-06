@@ -3,24 +3,18 @@ import { cloudEnabled } from '../cloud/config';
 import {
   clearNotice,
   leaveCollection,
-  listSharing,
   openCollection,
-  removeMember,
   renameCollection,
-  revokeInvite,
   sendPasswordReset,
-  setMemberRole,
   setNewPassword,
   signIn,
   signOut,
   signUp,
   useCloud,
-  type Invite,
-  type Member,
 } from '../cloud/sync';
-import { dateLabel } from '../lib/format';
 import { InviteCreateControls } from './InviteCreate';
 import { Modal } from './Modal';
+import { SharingAccessLists } from './SharingAccess';
 
 const ROLE_LABEL = { owner: 'Owner', editor: 'Can edit', viewer: 'Can view' } as const;
 
@@ -199,19 +193,8 @@ function SharingModal({ onClose }: { onClose: () => void }) {
   const cloud = useCloud();
   const active = cloud.collections.find((c) => c.id === cloud.activeId);
   const own = cloud.collections.find((c) => c.role === 'owner');
-  const [members, setMembers] = useState<Member[]>([]);
-  const [invites, setInvites] = useState<Invite[]>([]);
   const [name, setName] = useState(own?.name ?? '');
-
-  const reload = async () => {
-    if (!own) return;
-    const r = await listSharing(own.id);
-    setMembers(r.members);
-    setInvites(r.invites);
-  };
-  useEffect(() => {
-    void reload();
-  }, [own?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [inviteRefresh, setInviteRefresh] = useState(0);
 
   const viewingShared = active && active.role !== 'owner';
 
@@ -236,41 +219,10 @@ function SharingModal({ onClose }: { onClose: () => void }) {
 
           <h3 className="dh">Invite someone</h3>
           <p className="muted small" style={{ marginTop: 0 }}>
-            Create a link and send it to them (text, email…). When they open it and sign in, your collection appears in their account. Each link works once and expires in 14 days.
+            Create a view-only link and send it to them (text, email…). When they open it and sign in, your collection appears in their account. Each link works once and expires in 14 days. Existing editors keep their access.
           </p>
-          <InviteCreateControls onCreated={() => void reload()} />
-
-          <h3 className="dh">People with access</h3>
-          {!members.length && <p className="muted small">Only you so far.</p>}
-          {members.map((m) => (
-            <div key={m.user_id} className="check-row">
-              <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{m.email ?? 'Someone'}</span>
-              <select
-                className="select"
-                value={m.role}
-                aria-label={`What ${m.email ?? 'they'} can do`}
-                onChange={async (e) => {
-                  await setMemberRole(own.id, m.user_id, e.target.value as 'viewer' | 'editor');
-                  await reload();
-                }}
-              >
-                <option value="editor">Can edit</option>
-                <option value="viewer">Can view</option>
-              </select>
-              <button className="btn small ghost danger" onClick={async () => { await removeMember(own.id, m.user_id); await reload(); }}>Remove</button>
-            </div>
-          ))}
-          {invites.length > 0 && (
-            <>
-              <h3 className="dh">Unused invite links</h3>
-              {invites.map((i) => (
-                <div key={i.code} className="check-row small">
-                  <span style={{ flex: 1 }}>{ROLE_LABEL[i.role]} · expires {dateLabel(i.expires_at)}</span>
-                  <button className="btn small ghost danger" onClick={async () => { await revokeInvite(i.code); await reload(); }}>Cancel link</button>
-                </div>
-              ))}
-            </>
-          )}
+          <InviteCreateControls onCreated={() => setInviteRefresh((n) => n + 1)} />
+          <SharingAccessLists collectionId={own.id} refreshKey={inviteRefresh} showMemberRoleSelect />
         </>
       )}
       <div className="row" style={{ marginTop: 14, justifyContent: 'flex-end' }}>

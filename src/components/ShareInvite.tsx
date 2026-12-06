@@ -4,6 +4,7 @@ import { useCloud } from '../cloud/sync';
 import { appUrl, canNativeShare, copyText, shareOrCopy } from '../lib/share';
 import { AuthModal } from './Account';
 import { InviteCreateControls } from './InviteCreate';
+import { SharingAccessLists } from './SharingAccess';
 
 /** Top-bar Share / Invite control — share the app URL, or invite someone into your collection. */
 export function ShareInviteButton() {
@@ -56,6 +57,7 @@ function ShareInvitePanel({ onClose, onSignIn }: { onClose: () => void; onSignIn
   const url = appUrl();
   const [copied, setCopied] = useState(false);
   const [shareNote, setShareNote] = useState<string | null>(null);
+  const [inviteRefresh, setInviteRefresh] = useState(0);
   const native = canNativeShare();
   const own = cloud.collections.find((c) => c.role === 'owner');
   const signedIn = !!cloud.user;
@@ -110,7 +112,7 @@ function ShareInvitePanel({ onClose, onSignIn }: { onClose: () => void; onSignIn
           ) : !signedIn ? (
             <>
               <p className="muted small" style={{ marginTop: 0 }}>
-                Sign in to create a single-use invite link (viewer or editor, expires in 14 days).
+                Sign in to create a single-use view-only invite link (expires in 14 days), and to manage who has access.
               </p>
               <button className="btn small accent" onClick={onSignIn}>Sign in / Create account</button>
             </>
@@ -121,9 +123,10 @@ function ShareInvitePanel({ onClose, onSignIn }: { onClose: () => void; onSignIn
           ) : (
             <>
               <p className="muted small" style={{ marginTop: 0 }}>
-                Create a link for <b>{own.name}</b>. Each link works once and expires in 14 days.
+                Create a view-only link for <b>{own.name}</b>. Each link works once and expires in 14 days. Existing editors keep their access.
               </p>
-              <InviteCreateControls />
+              <InviteCreateControls onCreated={() => setInviteRefresh((n) => n + 1)} />
+              <SharingAccessLists collectionId={own.id} refreshKey={inviteRefresh} showMemberRoleSelect={false} />
             </>
           )}
         </section>

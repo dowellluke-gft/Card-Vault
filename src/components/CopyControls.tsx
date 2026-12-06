@@ -5,22 +5,23 @@ import { ALL, type CopyView } from '../store/stats';
 import { Modal } from './Modal';
 
 export function CopySwitcher({ sc, view, onChange, onManage }: { sc: SetCollection; view: CopyView; onChange: (v: CopyView) => void; onManage: () => void }) {
+  const multi = sc.copies.length > 1;
   return (
     <div className="row">
       <div className="seg" role="tablist" aria-label="Choose copy">
+        {multi && (
+          <button role="tab" aria-selected={view === ALL} className={view === ALL ? 'on' : ''} onClick={() => onChange(ALL)}>
+            All copies
+          </button>
+        )}
         {sc.copies.map((c) => (
           <button key={c.id} role="tab" aria-selected={view === c.id} className={view === c.id ? 'on' : ''} onClick={() => onChange(c.id)}>
             {c.name || 'Untitled'}
           </button>
         ))}
-        {sc.copies.length > 1 && (
-          <button role="tab" aria-selected={view === ALL} className={view === ALL ? 'on' : ''} onClick={() => onChange(ALL)}>
-            All copies
-          </button>
-        )}
       </div>
       <button className="btn small" onClick={onManage}>
-        {sc.copies.length === 1 ? 'Building more than one? Add copies' : `Manage copies (${sc.copies.length})`}
+        {multi ? `Manage copies (${sc.copies.length})` : 'Building more than one? Add copies'}
       </button>
     </div>
   );

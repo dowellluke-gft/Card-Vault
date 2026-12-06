@@ -2,10 +2,13 @@ import { memo, useState } from 'react';
 import type { Slot } from '../data/types';
 import type { Condition } from '../store/types';
 import { money } from '../lib/format';
+import { shortCopyLabel } from '../store/stats';
+
+export type PocketCopyChip = { id: string; name: string; owned: boolean };
 
 export type PocketMode =
   | { kind: 'single'; owned: boolean; condition?: Condition }
-  | { kind: 'all'; have: number; total: number };
+  | { kind: 'all'; have: number; total: number; copies: PocketCopyChip[] };
 
 interface Props {
   slot: Slot;
@@ -13,23 +16,28 @@ interface Props {
   extras?: number;
   onClick: (slot: Slot) => void;
   onInfo: (slot: Slot) => void;
+  /** All-copies view: toggle ownership for one labeled copy without opening the panel. */
+  onToggleCopy?: (slot: Slot, copyId: string) => void;
 }
 
-export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, onInfo }: Props) {
+export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, onInfo, onToggleCopy }: Props) {
   const [imgFailed, setImgFailed] = useState(false);
   let state: 'owned' | 'partial' | 'missing';
   if (mode.kind === 'single') state = mode.owned ? 'owned' : 'missing';
   else state = mode.have >= mode.total ? 'owned' : mode.have > 0 ? 'partial' : 'missing';
-  const need = mode.kind === 'all' ? mode.total - mode.have : 0;
   const showPlaceholder = state !== 'owned' || imgFailed || !slot.image;
   const title = `#${slot.localId} ${slot.name}${slot.subset ? ` (${slot.subset})` : ''} — ${slot.variantLabel}${slot.price != null ? ` — ${money(slot.price)}` : ''}`;
+  const allLabel =
+    mode.kind === 'all'
+      ? mode.copies.map((c) => `${c.name}: ${c.owned ? 'owned' : 'missing'}`).join('; ')
+      : '';
 
   return (
     <div
-      className={`pocket ${state}${slot.custom ? ' custom' : ''}${!slot.image || imgFailed ? ' noimg' : ''}`}
+      className={`pocket ${state}${slot.custom ? ' custom' : ''}${!slot.image || imgFailed ? ' noimg' : ''}${mode.kind === 'all' ? ' multi' : ''}`}
       role="button"
       tabIndex={0}
-      aria-label={`${title}. ${mode.kind === 'single' ? (mode.owned ? 'Owned' : 'Missing') : `${mode.have} of ${mode.total} copies`}`}
+      aria-label={`${title}. ${mode.kind === 'single' ? (mode.owned ? 'Owned' : 'Missing') : `${mode.have} of ${mode.total} copies. ${allLabel}`}`}
       title={title}
       data-slot={slot.key}
       onClick={() => onClick(slot)}
@@ -60,12 +68,6 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
       )}
       <div className="top-tags">
         <span className="marks">
-          {mode.kind === 'all' &&
-            (need === 0 ? (
-              <span className="mark ok" title={`All ${mode.total} copies have it`}>✓</span>
-            ) : (
-              <span className="mark need" title={`${mode.have} of ${mode.total} copies have it — ${need} still needed`}>{need}</span>
-            ))}
           {mode.kind === 'single' && mode.owned && (!slot.image || imgFailed) && <span className="mark ok" title="You have this card">✓</span>}
           {extras > 0 && (
             <span className="mark spare" title={`${extras} extra (spare) ${extras === 1 ? 'copy' : 'copies'}`}>+{extras}</span>
@@ -87,7 +89,28 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
         </button>
       </div>
       <div className="tag-row">
-        {mode.kind === 'all' ? <span /> : <span className="tag" title={slot.variantLabel}>{shortVariant(slot.variantLabel)}</span>}
+        {mode.kind === 'all' ? (
+          <div className="copy-chips" role="group" aria-label="Ownership per copy">
+            {mode.copies.map((c, i) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`copy-chip ${c.owned ? 'on' : ''}`}
+                title={`${c.name}: ${c.owned ? 'owned — tap to remove' : 'missing — tap to add'}`}
+                aria-pressed={c.owned}
+                aria-label={`${c.name}: ${c.owned ? 'owned' : 'missing'}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleCopy?.(slot, c.id);
+                }}
+              >
+                {shortCopyLabel(c.name, i)}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="tag" title={slot.variantLabel}>{shortVariant(slot.variantLabel)}</span>
+        )}
         <span className="tag price" title={slot.price == null ? 'No market price available' : slot.priceSource === 'mine' ? 'Your price' : undefined}>
           {slot.price != null ? `${slot.priceSource === 'mine' ? '★ ' : ''}${money(slot.price)}` : '—'}
         </span>

@@ -712,6 +712,8 @@ export type PurchaseCardInfo = {
   page?: number;
   pocket?: number;
   locationLabel?: string;
+  /** When the shopping list is filtered to specific copies, prefer those names first. */
+  preferCopyNames?: string[];
 };
 
 /**
@@ -727,7 +729,7 @@ export function purchaseFirstAvailable(info: PurchaseCardInfo): { groupId: strin
     return null;
   }
   const sc = setCollectionOf(state, info.setId);
-  const target = firstAvailableCopy(sc, info.slotKey);
+  const target = firstAvailableCopy(sc, info.slotKey, info.preferCopyNames);
   if (!target.ok) return null;
 
   const groupId = uid();

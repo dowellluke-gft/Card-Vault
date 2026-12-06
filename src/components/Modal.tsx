@@ -1,7 +1,20 @@
 import { useEffect, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({
+  title,
+  onClose,
+  children,
+  wide,
+  headerActions,
+}: {
+  title: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+  wide?: boolean;
+  /** Optional controls rendered before the close button (e.g. prev/next). */
+  headerActions?: ReactNode;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -36,6 +49,7 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
       >
         <div className="modal-head">
           <h2>{title}</h2>
+          {headerActions}
           <button type="button" className="close-x" onClick={onClose} aria-label="Close">
             ✕
           </button>

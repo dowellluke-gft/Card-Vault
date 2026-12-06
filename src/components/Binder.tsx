@@ -381,7 +381,15 @@ export function Binder({ setId }: { setId: string }) {
         </Modal>
       )}
       {detailSlot && data && (
-        <CardDetail setId={setId} data={data} sc={sc} slot={detailSlot} onClose={() => setDetailSlot(null)} />
+        <CardDetail
+          setId={setId}
+          data={data}
+          sc={sc}
+          slot={detailSlot}
+          navSlots={filtered}
+          onNavigate={setDetailSlot}
+          onClose={() => setDetailSlot(null)}
+        />
       )}
       {showExtras && (
         <Modal title="Extras that can fill gaps" onClose={() => setShowExtras(false)}>

@@ -1,17 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type TouchEvent } from 'react';
 import type { SetData, Slot } from '../data/types';
 import type { SetCollection } from '../store/types';
 import { dateLabel, money } from '../lib/format';
 import { cardSource, findLinks } from '../lib/cardInfo';
+import { cardNavNeighbors } from '../lib/cardNav';
 import { useCatalog } from '../lib/useCatalog';
 import { ownedCountFor } from '../store/stats';
 import { binderSlots } from '../store/binderSlots';
 import { removeAddedCard, setMyPrice } from '../store/collection';
 import { Modal } from './Modal';
 import { CopiesEditor } from './CopiesEditor';
-import { ExternalIcon } from './Icons';
+import { ChevronLeft, ChevronRight, ExternalIcon } from './Icons';
 
-export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId: string; data: SetData; sc: SetCollection; slot: Slot; onClose: () => void }) {
+export function CardDetail({
+  setId,
+  data,
+  sc,
+  slot: initial,
+  onClose,
+  navSlots,
+  onNavigate,
+}: {
+  setId: string;
+  data: SetData;
+  sc: SetCollection;
+  slot: Slot;
+  onClose: () => void;
+  /** Ordered list the modal was opened from (binder pockets / filtered list). */
+  navSlots?: Slot[];
+  onNavigate?: (slot: Slot) => void;
+}) {
   const [selectedKey, setSelectedKey] = useState(initial.key);
   const { catalog } = useCatalog();
   const seriesId = catalog?.sets.find((s) => s.id === setId)?.seriesId;
@@ -39,10 +57,94 @@ export function CardDetail({ setId, data, sc, slot: initial, onClose }: { setId:
   }, [big]);
   const shown = hiLoaded === big ? big : slot.image;
 
+  // When the parent navigates to another pocket, reset variant + image state.
+  useEffect(() => {
+    setSelectedKey(initial.key);
+    setImgFailed(false);
+    setHiLoaded(null);
+  }, [initial.key]);
+
+  // Prefer the displayed variant's place in the list; fall back to the opened pocket.
+  const navKey = navSlots?.some((s) => s.key === slot.key) ? slot.key : initial.key;
+  const nav = navSlots && navSlots.length > 0 ? cardNavNeighbors(navSlots, navKey) : null;
+  const canNav = !!(nav && onNavigate);
+
+  const go = useCallback(
+    (dir: -1 | 1) => {
+      if (!onNavigate || !navSlots?.length) return;
+      const { prev, next } = cardNavNeighbors(navSlots, navKey);
+      const target = dir < 0 ? prev : next;
+      if (!target) return;
+      // Commit any in-progress "My price" edit before swapping cards.
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      onNavigate(target);
+    },
+    [navSlots, navKey, onNavigate],
+  );
+
+  useEffect(() => {
+    if (!canNav) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+      if (t instanceof HTMLElement && t.isContentEditable) return;
+      e.preventDefault();
+      go(e.key === 'ArrowLeft' ? -1 : 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [canNav, go]);
+
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const onCardTouchStart = (e: TouchEvent) => {
+    const t = e.changedTouches[0];
+    if (!t) return;
+    touchStart.current = { x: t.clientX, y: t.clientY };
+  };
+  const onCardTouchEnd = (e: TouchEvent) => {
+    if (!canNav || !touchStart.current) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - touchStart.current.x;
+    const dy = t.clientY - touchStart.current.y;
+    touchStart.current = null;
+    // Horizontal swipe with clear intent; ignore mostly-vertical gestures (scrolling).
+    if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy)) return;
+    go(dx < 0 ? 1 : -1);
+  };
+
+  const headerActions = canNav ? (
+    <div className="modal-nav">
+      <button
+        type="button"
+        className="modal-nav-btn"
+        onClick={() => go(-1)}
+        disabled={!nav!.canPrev}
+        aria-label="Previous card"
+      >
+        <ChevronLeft />
+      </button>
+      <button
+        type="button"
+        className="modal-nav-btn"
+        onClick={() => go(1)}
+        disabled={!nav!.canNext}
+        aria-label="Next card"
+      >
+        <ChevronRight />
+      </button>
+    </div>
+  ) : undefined;
+
   return (
-    <Modal title={`#${slot.localId} ${slot.name}`} onClose={onClose} wide>
+    <Modal title={`#${slot.localId} ${slot.name}`} onClose={onClose} wide headerActions={headerActions}>
       <div className="detail">
-        <div className="detail-img">
+        <div
+          className="detail-img"
+          onTouchStart={canNav ? onCardTouchStart : undefined}
+          onTouchEnd={canNav ? onCardTouchEnd : undefined}
+        >
           {shown && !imgFailed ? (
             <img src={shown} alt={`${slot.name} card`} onError={() => setImgFailed(true)} style={{ aspectRatio: '63 / 88', background: '#e3e6eb' }} />
           ) : (
@@ -154,12 +256,15 @@ function MyPrice({ current, hasMarket, onSave }: { current: number | undefined; 
   const value = text.trim() ? Number(text.replace(/[$,\s]/g, '')) : null;
   const valid = value == null || (Number.isFinite(value) && value >= 0);
   const changed = (value ?? undefined) !== current;
+  const commit = () => {
+    if (valid && changed) onSave(value);
+  };
   return (
     <form
       className="my-price"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) onSave(value);
+        commit();
       }}
     >
       <label htmlFor="myprice">
@@ -168,7 +273,16 @@ function MyPrice({ current, hasMarket, onSave }: { current: number | undefined; 
       </label>
       <div className="row" style={{ gap: 6 }}>
         <span className="muted">$</span>
-        <input id="myprice" className="input" style={{ width: 110 }} inputMode="decimal" placeholder="e.g. 25.00" value={text} onChange={(e) => setText(e.target.value)} />
+        <input
+          id="myprice"
+          className="input"
+          style={{ width: 110 }}
+          inputMode="decimal"
+          placeholder="e.g. 25.00"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+        />
         <button className="btn small primary" type="submit" disabled={!valid || !changed}>Save</button>
         {current != null && (
           <button className="btn small ghost" type="button" onClick={() => { setText(''); onSave(null); }}>

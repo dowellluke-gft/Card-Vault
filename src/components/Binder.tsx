@@ -59,8 +59,9 @@ export function Binder({ setId }: { setId: string }) {
   const sc = setCollectionOf(collection, setId);
   const layout = collection.settings.layout;
 
-  // Multi-copy sets open on "All copies"; sessionStorage remembers the last pick per set.
-  const [viewRaw, setView] = useSessionState<CopyView>(`cv:view:${setId}`, defaultCopyView(sc));
+  // Every open lands on All copies for multi-copy sets. A previous sessionStorage pick
+  // (cv:view:…) must not override that — mid-visit switches stay in React state only.
+  const [viewRaw, setView] = useState<CopyView>(() => defaultCopyView(sc));
   const view = resolveCopyView(viewRaw, sc);
   const [show, setShow] = useSessionState<Show>(`cv:show:${setId}`, 'all');
   const [sort, setSort] = useSessionState<Sort>(`cv:sort:${setId}`, 'set');

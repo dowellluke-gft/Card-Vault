@@ -1,25 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { ALL, defaultCopyView, resolveCopyView, shortCopyLabel } from './stats';
 
-describe('defaultCopyView', () => {
-  it('returns All copies when there are multiple binders', () => {
-    expect(defaultCopyView({ copies: [{ id: 'c1', name: 'Copy 1' }, { id: 'c2', name: 'Copy 2' }] })).toBe(ALL);
+const multi = {
+  copies: [
+    { id: 'c1', name: 'Copy 1' },
+    { id: 'c2', name: 'Copy 2' },
+    { id: 'c3', name: 'Copy 3' },
+    { id: 'c4', name: 'Copy 4' },
+  ],
+};
+
+describe('defaultCopyView (binder open)', () => {
+  it('opens multi-copy sets on All copies', () => {
+    expect(defaultCopyView(multi)).toBe(ALL);
   });
 
-  it('returns the only copy when there is one', () => {
+  it('opens a single-copy set on that copy', () => {
     expect(defaultCopyView({ copies: [{ id: 'c1', name: 'Main' }] })).toBe('c1');
+  });
+
+  it('ignores a previously stored single-copy pick when deciding the open default', () => {
+    // Binder mounts with defaultCopyView(sc) — a leftover sessionStorage "c1" must not win.
+    const storedFromEarlierVisit = 'c1';
+    expect(defaultCopyView(multi)).toBe(ALL);
+    expect(defaultCopyView(multi)).not.toBe(storedFromEarlierVisit);
   });
 });
 
-describe('resolveCopyView', () => {
-  const multi = {
-    copies: [
-      { id: 'c1', name: 'Copy 1' },
-      { id: 'c2', name: 'Copy 2' },
-    ],
-  };
-
-  it('keeps a remembered single copy', () => {
+describe('resolveCopyView (mid-visit)', () => {
+  it('keeps a copy the user selected during this visit', () => {
     expect(resolveCopyView('c2', multi)).toBe('c2');
   });
 
@@ -31,7 +40,7 @@ describe('resolveCopyView', () => {
     expect(resolveCopyView(ALL, { copies: [{ id: 'c1', name: 'Copy 1' }] })).toBe('c1');
   });
 
-  it('falls back when the remembered copy was deleted', () => {
+  it('falls back to All copies when the selected copy was deleted', () => {
     expect(resolveCopyView('c9', multi)).toBe(ALL);
   });
 });

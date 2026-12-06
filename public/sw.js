@@ -3,8 +3,8 @@
  * Leaves updateCheck.ts (fetch index.html?v=… with cache:'no-store') working. */
 
 // Bump these when the install shell or caching policy changes so activate drops old caches.
-const SHELL = 'card-vault-shell-v2';
-const ASSETS = 'card-vault-assets-v2';
+const SHELL = 'card-vault-shell-v3';
+const ASSETS = 'card-vault-assets-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

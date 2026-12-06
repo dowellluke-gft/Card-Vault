@@ -6,12 +6,18 @@ import { binderSlots } from './binderSlots';
 export const ALL = 'all';
 export type CopyView = string; // a copy id, or ALL
 
-/** First open of a multi-copy set lands on "All copies"; a single-copy set stays on that copy. */
+/**
+ * View used whenever a binder is opened.
+ * Multi-copy → All copies; single-copy → that copy. Never reads storage.
+ */
 export function defaultCopyView(sc: Pick<SetCollection, 'copies'>): CopyView {
   return sc.copies.length > 1 ? ALL : sc.copies[0]?.id ?? 'c1';
 }
 
-/** Keep a remembered view if it still exists; otherwise fall back to the default. */
+/**
+ * Keep a mid-visit selection if that copy (or All) still makes sense; otherwise fall back.
+ * Callers must initialize with defaultCopyView on open — do not feed a stored pick here to "restore" UI.
+ */
 export function resolveCopyView(viewRaw: CopyView, sc: Pick<SetCollection, 'copies'>): CopyView {
   if (viewRaw === ALL) return sc.copies.length > 1 ? ALL : sc.copies[0]?.id ?? 'c1';
   if (sc.copies.some((c) => c.id === viewRaw)) return viewRaw;

@@ -17,6 +17,13 @@ import {
   type SetCollection,
   type Snapshot,
 } from './types';
+import {
+  reduceActivity,
+  latestByGroup,
+  type ActivityCardMeta,
+  type ActivityEntry,
+} from './activity';
+import { firstAvailableCopy } from './purchase';
 
 /** Every owned card has a condition; new ones start as Near Mint. */
 export const DEFAULT_CONDITION: Condition = 'NM';
@@ -214,34 +221,101 @@ export function isOwned(sc: SetCollection, copyId: string, slotKey: string) {
   return !!sc.owned[copyId]?.[slotKey];
 }
 
-export function setOwned(setId: string, copyId: string, slotKey: string, owned: boolean) {
-  updateSet(setId, (sc) => {
-    const copy = { ...(sc.owned[copyId] ?? {}) };
+function cardActivityEntry(
+  kind: 'added' | 'removed',
+  setId: string,
+  copyId: string,
+  copyName: string | undefined,
+  slotKey: string,
+  meta?: ActivityCardMeta,
+): ActivityEntry {
+  const id = uid();
+  return {
+    id,
+    groupId: id,
+    at: Date.now(),
+    kind,
+    setId,
+    setName: meta?.setName ?? setId,
+    slotKey,
+    cardName: meta?.cardName,
+    localId: meta?.localId,
+    variantLabel: meta?.variantLabel,
+    rarity: meta?.rarity,
+    price: meta?.price,
+    copyId,
+    copyName,
+    page: meta?.page,
+    pocket: meta?.pocket,
+    locationLabel: meta?.locationLabel,
+  };
+}
+
+export function setOwned(setId: string, copyId: string, slotKey: string, owned: boolean, meta?: ActivityCardMeta) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  const sc = setCollectionOf(state, setId);
+  const already = !!sc.owned[copyId]?.[slotKey];
+  if (owned === already) return;
+
+  update((s) => {
+    const cur = setCollectionOf(s, setId);
+    const copy = { ...(cur.owned[copyId] ?? {}) };
     // New cards start as Near Mint; change it any time in the card's details.
     if (owned) copy[slotKey] = copy[slotKey] ?? { c: DEFAULT_CONDITION };
     else delete copy[slotKey];
-    return { ...sc, owned: { ...sc.owned, [copyId]: copy } };
+    const copyName = cur.copies.find((c) => c.id === copyId)?.name;
+    const entry = cardActivityEntry(owned ? 'added' : 'removed', setId, copyId, copyName, slotKey, meta);
+    return {
+      ...s,
+      sets: { ...s.sets, [setId]: { ...cur, owned: { ...cur.owned, [copyId]: copy }, updatedAt: Date.now() } },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
   });
 }
 
 /** Marks (or clears) many cards in one or more copies at once — e.g. a whole binder page. Keeps conditions already set. */
-export function setOwnedMany(setId: string, copyIds: string[], slotKeys: string[], owned: boolean) {
-  updateSet(setId, (sc) => {
-    const next = { ...sc.owned };
+export function setOwnedMany(
+  setId: string,
+  copyIds: string[],
+  slotKeys: string[],
+  owned: boolean,
+  metaByKey?: Record<string, ActivityCardMeta>,
+) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const cur = setCollectionOf(s, setId);
+    const next = { ...cur.owned };
+    const events: ActivityEntry[] = [];
     for (const cid of copyIds) {
       const copy = { ...(next[cid] ?? {}) };
       for (const k of slotKeys) {
+        const already = !!copy[k];
+        if (owned === already) continue;
         if (owned) copy[k] = copy[k] ?? { c: DEFAULT_CONDITION };
         else delete copy[k];
+        const copyName = cur.copies.find((c) => c.id === cid)?.name;
+        events.push(cardActivityEntry(owned ? 'added' : 'removed', setId, cid, copyName, k, metaByKey?.[k]));
       }
       next[cid] = copy;
     }
-    return { ...sc, owned: next };
+    let activity = s.activity ?? [];
+    for (const entry of events) activity = reduceActivity(activity, { type: 'append', entry });
+    return {
+      ...s,
+      sets: { ...s.sets, [setId]: { ...cur, owned: next, updatedAt: Date.now() } },
+      activity,
+    };
   });
 }
 
-export function toggleOwned(setId: string, copyId: string, slotKey: string) {
-  setOwned(setId, copyId, slotKey, !isOwned(setCollectionOf(state, setId), copyId, slotKey));
+export function toggleOwned(setId: string, copyId: string, slotKey: string, meta?: ActivityCardMeta) {
+  setOwned(setId, copyId, slotKey, !isOwned(setCollectionOf(state, setId), copyId, slotKey), meta);
 }
 
 export function setCondition(setId: string, copyId: string, slotKey: string, c: Condition | undefined) {
@@ -263,11 +337,11 @@ export function setExtras(setId: string, slotKey: string, n: number) {
 }
 
 /** Moves one spare card into a copy that's missing it. */
-export function applyExtraToCopy(setId: string, slotKey: string, copyId: string) {
+export function applyExtraToCopy(setId: string, slotKey: string, copyId: string, meta?: ActivityCardMeta) {
   const sc = setCollectionOf(state, setId);
   if (!(sc.extras[slotKey] > 0) || isOwned(sc, copyId, slotKey)) return;
   setExtras(setId, slotKey, sc.extras[slotKey] - 1);
-  setOwned(setId, copyId, slotKey, true);
+  setOwned(setId, copyId, slotKey, true, meta);
 }
 
 // ---------- Expenses ----------
@@ -422,29 +496,154 @@ export function setGroupOrder(setId: string, order: string[]) {
 
 // ---------- Sealed products ----------
 
-export function setSealedQty(setId: string, productId: string, qty: number) {
-  updateSet(setId, (sc) => {
-    const sealed = { ...(sc.sealed ?? {}) };
+function logSealed(
+  s: CollectionState,
+  opts: {
+    setId: string;
+    setName?: string;
+    sealedId: string;
+    sealedName: string;
+    prev: number;
+    next: number;
+  },
+): CollectionState {
+  if (opts.prev === opts.next) return s;
+  const id = uid();
+  const kind = opts.prev <= 0 && opts.next > 0 ? 'sealed_added' : opts.next <= 0 ? 'sealed_removed' : 'sealed_updated';
+  const entry: ActivityEntry = {
+    id,
+    groupId: id,
+    at: Date.now(),
+    kind,
+    setId: opts.setId,
+    setName: opts.setName ?? opts.setId,
+    sealedId: opts.sealedId,
+    sealedName: opts.sealedName,
+    sealedPrevQty: opts.prev,
+    sealedQty: opts.next,
+    note:
+      kind === 'sealed_updated'
+        ? `Qty ${opts.prev} → ${opts.next}`
+        : kind === 'sealed_added'
+          ? `Qty ${opts.next}`
+          : `Removed (was ${opts.prev})`,
+  };
+  return { ...s, activity: reduceActivity(s.activity ?? [], { type: 'append', entry }) };
+}
+
+export function setSealedQty(setId: string, productId: string, qty: number, meta?: { name?: string; setName?: string }) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const cur = setCollectionOf(s, setId);
+    const sealed = { ...(cur.sealed ?? {}) };
+    const prev = sealed[productId] ?? 0;
     const q = Math.max(0, Math.min(9999, Math.round(qty || 0)));
     if (q) sealed[productId] = q;
     else delete sealed[productId];
-    return { ...sc, sealed };
+    const nextState: CollectionState = {
+      ...s,
+      sets: { ...s.sets, [setId]: { ...cur, sealed, updatedAt: Date.now() } },
+    };
+    return logSealed(nextState, {
+      setId,
+      setName: meta?.setName,
+      sealedId: productId,
+      sealedName: meta?.name ?? `Product ${productId}`,
+      prev,
+      next: q,
+    });
   });
 }
 
-export function addCustomSealed(setId: string, item: Omit<CustomSealed, 'id'>) {
-  updateSet(setId, (sc) => ({ ...sc, sealedCustom: [...(sc.sealedCustom ?? []), { ...item, id: `cs-${uid()}` }] }));
+export function addCustomSealed(setId: string, item: Omit<CustomSealed, 'id'>, meta?: { setName?: string }) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  const newId = `cs-${uid()}`;
+  update((s) => {
+    const cur = setCollectionOf(s, setId);
+    const nextState: CollectionState = {
+      ...s,
+      sets: {
+        ...s.sets,
+        [setId]: { ...cur, sealedCustom: [...(cur.sealedCustom ?? []), { ...item, id: newId }], updatedAt: Date.now() },
+      },
+    };
+    return logSealed(nextState, {
+      setId,
+      setName: meta?.setName,
+      sealedId: newId,
+      sealedName: item.name,
+      prev: 0,
+      next: item.qty,
+    });
+  });
 }
 
-export function updateCustomSealed(setId: string, id: string, patch: Partial<Omit<CustomSealed, 'id'>>) {
-  updateSet(setId, (sc) => ({
-    ...sc,
-    sealedCustom: (sc.sealedCustom ?? []).map((x) => (x.id === id ? { ...x, ...patch } : x)),
-  }));
+export function updateCustomSealed(setId: string, id: string, patch: Partial<Omit<CustomSealed, 'id'>>, meta?: { setName?: string }) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const cur = setCollectionOf(s, setId);
+    const prevItem = (cur.sealedCustom ?? []).find((x) => x.id === id);
+    if (!prevItem) return s;
+    const nextItem = { ...prevItem, ...patch };
+    const nextState: CollectionState = {
+      ...s,
+      sets: {
+        ...s.sets,
+        [setId]: {
+          ...cur,
+          sealedCustom: (cur.sealedCustom ?? []).map((x) => (x.id === id ? nextItem : x)),
+          updatedAt: Date.now(),
+        },
+      },
+    };
+    if (patch.qty != null && patch.qty !== prevItem.qty) {
+      return logSealed(nextState, {
+        setId,
+        setName: meta?.setName,
+        sealedId: id,
+        sealedName: nextItem.name,
+        prev: prevItem.qty,
+        next: nextItem.qty,
+      });
+    }
+    return nextState;
+  });
 }
 
-export function removeCustomSealed(setId: string, id: string) {
-  updateSet(setId, (sc) => ({ ...sc, sealedCustom: (sc.sealedCustom ?? []).filter((x) => x.id !== id) }));
+export function removeCustomSealed(setId: string, id: string, meta?: { setName?: string }) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const cur = setCollectionOf(s, setId);
+    const prevItem = (cur.sealedCustom ?? []).find((x) => x.id === id);
+    if (!prevItem) return s;
+    const nextState: CollectionState = {
+      ...s,
+      sets: {
+        ...s.sets,
+        [setId]: { ...cur, sealedCustom: (cur.sealedCustom ?? []).filter((x) => x.id !== id), updatedAt: Date.now() },
+      },
+    };
+    return logSealed(nextState, {
+      setId,
+      setName: meta?.setName,
+      sealedId: id,
+      sealedName: prevItem.name,
+      prev: prevItem.qty,
+      next: 0,
+    });
+  });
 }
 
 export function hasSealed(sc: SetCollection) {
@@ -454,16 +653,171 @@ export function hasSealed(sc: SetCollection) {
 // ---------- Your own prices ----------
 
 /** Set (or clear with null) your own price for a card; it's used instead of the market price. */
-export function setMyPrice(setId: string, slotKey: string, price: number | null) {
-  updateSet(setId, (sc) => {
-    const myPrices = { ...(sc.myPrices ?? {}) };
-    if (price == null || !Number.isFinite(price) || price < 0) delete myPrices[slotKey];
+export function setMyPrice(setId: string, slotKey: string, price: number | null, meta?: ActivityCardMeta) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const cur = setCollectionOf(s, setId);
+    const myPrices = { ...(cur.myPrices ?? {}) };
+    const prev = myPrices[slotKey];
+    const clearing = price == null || !Number.isFinite(price) || price < 0;
+    if (clearing) delete myPrices[slotKey];
     else myPrices[slotKey] = Math.round(price * 100) / 100;
-    return { ...sc, myPrices };
+    const next = clearing ? undefined : myPrices[slotKey];
+    if (prev === next) {
+      return { ...s, sets: { ...s.sets, [setId]: { ...cur, myPrices, updatedAt: Date.now() } } };
+    }
+    const id = uid();
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind: clearing ? 'price_cleared' : 'price_set',
+      setId,
+      setName: meta?.setName ?? setId,
+      slotKey,
+      cardName: meta?.cardName,
+      localId: meta?.localId,
+      variantLabel: meta?.variantLabel,
+      rarity: meta?.rarity,
+      price: next ?? null,
+      note: clearing ? (prev != null ? `Cleared (was $${prev})` : 'Cleared') : `Set to $${next}`,
+    };
+    return {
+      ...s,
+      sets: { ...s.sets, [setId]: { ...cur, myPrices, updatedAt: Date.now() } },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
   });
 }
 
 /** Include or leave out a back-of-binder group (subset, promo list, energies…). Your marks in it are kept. */
 export function setGroupVisible(setId: string, groupId: string, shown: boolean) {
   updateSet(setId, (sc) => ({ ...sc, groupVisibility: { ...(sc.groupVisibility ?? {}), [groupId]: shown } }));
+}
+
+// ---------- Shopping list purchase & activity ----------
+
+export type PurchaseCardInfo = {
+  setId: string;
+  setName: string;
+  slotKey: string;
+  cardName: string;
+  localId: string;
+  variantLabel: string;
+  rarity?: string;
+  price?: number | null;
+  page?: number;
+  pocket?: number;
+  locationLabel?: string;
+};
+
+/**
+ * Mark the slot owned in the first copy that still needs it, and log a pending
+ * "to place in binder" activity. Returns null when every copy already owns it
+ * (caller should tell the user and optionally dismissShoppingSlot).
+ *
+ * Does not also log a separate `added` event — the purchase is the source of truth.
+ */
+export function purchaseFirstAvailable(info: PurchaseCardInfo): { groupId: string; copy: CopyInfo; entry: ActivityEntry } | null {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return null;
+  }
+  const sc = setCollectionOf(state, info.setId);
+  const target = firstAvailableCopy(sc, info.slotKey);
+  if (!target.ok) return null;
+
+  const groupId = uid();
+  const entry: ActivityEntry = {
+    ...info,
+    id: uid(),
+    groupId,
+    at: Date.now(),
+    kind: 'purchase',
+    copyId: target.copy.id,
+    copyName: target.copy.name,
+  };
+
+  update((s) => {
+    const cur = setCollectionOf(s, info.setId);
+    const copyOwned = { ...(cur.owned[target.copy.id] ?? {}) };
+    copyOwned[info.slotKey] = copyOwned[info.slotKey] ?? { c: DEFAULT_CONDITION };
+    const dismissed = { ...(cur.shoppingDismissed ?? {}) };
+    delete dismissed[info.slotKey];
+    return {
+      ...s,
+      sets: {
+        ...s.sets,
+        [info.setId]: {
+          ...cur,
+          owned: { ...cur.owned, [target.copy.id]: copyOwned },
+          shoppingDismissed: Object.keys(dismissed).length ? dismissed : undefined,
+          updatedAt: Date.now(),
+        },
+      },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
+  });
+
+  return { groupId, copy: target.copy, entry };
+}
+
+/** Undo a purchase: clear ownership for that copy/slot and append an `undone` activity event. */
+export function undoPurchase(groupId: string): boolean {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return false;
+  }
+  const latest = latestByGroup(state.activity ?? []).get(groupId);
+  if (!latest || !latest.slotKey || !latest.copyId) return false;
+  if (latest.kind !== 'purchase' && latest.kind !== 'unplaced') return false;
+
+  update((s) => {
+    const cur = setCollectionOf(s, latest.setId);
+    const copyOwned = { ...(cur.owned[latest.copyId!] ?? {}) };
+    delete copyOwned[latest.slotKey!];
+    return {
+      ...s,
+      sets: {
+        ...s.sets,
+        [latest.setId]: {
+          ...cur,
+          owned: { ...cur.owned, [latest.copyId!]: copyOwned },
+          updatedAt: Date.now(),
+        },
+      },
+      activity: reduceActivity(s.activity ?? [], { type: 'undone', groupId, at: Date.now(), id: uid() }),
+    };
+  });
+  return true;
+}
+
+export function markActivityPlaced(groupId: string): boolean {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return false;
+  }
+  if (reduceActivity(state.activity ?? [], { type: 'placed', groupId, at: Date.now(), id: 'probe' }).length === (state.activity ?? []).length)
+    return false;
+  update((s) => ({ ...s, activity: reduceActivity(s.activity ?? [], { type: 'placed', groupId, at: Date.now(), id: uid() }) }));
+  return true;
+}
+
+export function undoMarkPlaced(groupId: string): boolean {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return false;
+  }
+  if (reduceActivity(state.activity ?? [], { type: 'unplaced', groupId, at: Date.now(), id: 'probe' }).length === (state.activity ?? []).length)
+    return false;
+  update((s) => ({ ...s, activity: reduceActivity(s.activity ?? [], { type: 'unplaced', groupId, at: Date.now(), id: uid() }) }));
+  return true;
+}
+
+/** Hide a slot from the shopping list without changing ownership (all-copies-owned dismiss). */
+export function dismissShoppingSlot(setId: string, slotKey: string) {
+  updateSet(setId, (sc) => ({ ...sc, shoppingDismissed: { ...(sc.shoppingDismissed ?? {}), [slotKey]: true } }));
 }

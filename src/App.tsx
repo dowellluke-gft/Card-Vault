@@ -4,17 +4,22 @@ import { BackupModal } from './components/BackupModal';
 import { useUpdateAvailable } from './lib/updateCheck';
 import { AccountBar } from './components/Account';
 import { ConfirmHost } from './lib/confirm';
+import { ToastHost } from './lib/toast';
 import { JoinInvite } from './components/JoinInvite';
 import { InstallHint } from './components/InstallHint';
 import { ShareInviteButton } from './components/ShareInvite';
-import { useStoreStatus } from './store/collection';
+import { useCollection, useStoreStatus } from './store/collection';
+import { pendingCount } from './store/activity';
 import { Library } from './components/Library';
 import { Binder } from './components/Binder';
 import { ShoppingList } from './components/ShoppingList';
+import { Activity } from './components/Activity';
 
 export function App() {
   const route = useRoute();
   const { saveError } = useStoreStatus();
+  const collection = useCollection();
+  const toPlace = pendingCount(collection.activity ?? []);
   const [backupOpen, setBackupOpen] = useState(false);
   const updateReady = useUpdateAvailable();
   return (
@@ -27,6 +32,10 @@ export function App() {
         <nav className="nav">
           <a href={href.library()} className={route.name === 'library' ? 'active' : ''}>Library</a>
           <a href={href.shopping()} className={route.name === 'shopping' ? 'active' : ''}>Shopping list</a>
+          <a href={href.activity()} className={route.name === 'activity' ? 'active' : ''}>
+            Activity
+            {toPlace > 0 && <span className="nav-badge" aria-label={`${toPlace} to place in binder`}>{toPlace > 99 ? '99+' : toPlace}</span>}
+          </a>
           <button onClick={() => setBackupOpen(true)}>Backup</button>
         </nav>
         <ShareInviteButton />
@@ -47,11 +56,20 @@ export function App() {
       )}
       {saveError && <div className="error-box" style={{ borderRadius: 0 }}>{saveError}</div>}
       <main className="main">
-        {route.name === 'set' ? <Binder key={route.id} setId={route.id} /> : route.name === 'shopping' ? <ShoppingList /> : <Library />}
+        {route.name === 'set' ? (
+          <Binder key={route.id} setId={route.id} />
+        ) : route.name === 'shopping' ? (
+          <ShoppingList />
+        ) : route.name === 'activity' ? (
+          <Activity />
+        ) : (
+          <Library />
+        )}
         {route.name === 'join' && <JoinInvite code={route.code} />}
       </main>
       {backupOpen && <BackupModal onClose={() => setBackupOpen(false)} />}
       <ConfirmHost />
+      <ToastHost />
       <footer className="footer">
         Card data, images and prices from TCGdex (TCGplayer market prices, USD), with gaps filled from pokemontcg.io.
         Your collection is saved in this browser, and to your account when you're signed in. Card Vault is not affiliated with Nintendo, The Pokémon Company or TCGplayer.
@@ -59,4 +77,3 @@ export function App() {
     </>
   );
 }
-

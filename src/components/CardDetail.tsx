@@ -7,7 +7,8 @@ import { cardNavNeighbors } from '../lib/cardNav';
 import { useCatalog } from '../lib/useCatalog';
 import { ownedCountFor } from '../store/stats';
 import { binderSlots } from '../store/binderSlots';
-import { removeAddedCard, setMyPrice } from '../store/collection';
+import { removeAddedCard, setMyPrice, useCollection } from '../store/collection';
+import { activityForSlot, activityKindLabel } from '../store/activity';
 import { Modal } from './Modal';
 import { CopiesEditor } from './CopiesEditor';
 import { ChevronLeft, ChevronRight, ExternalIcon } from './Icons';
@@ -32,7 +33,9 @@ export function CardDetail({
 }) {
   const [selectedKey, setSelectedKey] = useState(initial.key);
   const { catalog } = useCatalog();
+  const collection = useCollection();
   const seriesId = catalog?.sets.find((s) => s.id === setId)?.seriesId;
+  const cardHistory = activityForSlot(collection.activity ?? [], setId, selectedKey);
   const siblings = binderSlots(data, sc).filter((s) => s.cardId === initial.cardId);
   // Always show the latest version of the card (e.g. right after you set your own price).
   const slot = siblings.find((s) => s.key === selectedKey) ?? initial;
@@ -191,7 +194,15 @@ export function CardDetail({
             key={slot.key}
             current={sc.myPrices?.[slot.key]}
             hasMarket={slot.priceSource !== 'mine' ? slot.price != null : slot.marketPrice != null}
-            onSave={(v) => setMyPrice(setId, slot.key, v)}
+            onSave={(v) =>
+              setMyPrice(setId, slot.key, v, {
+                setName: data.name,
+                cardName: slot.name,
+                localId: slot.localId,
+                variantLabel: slot.variantLabel,
+                rarity: slot.rarity,
+              })
+            }
           />
 
           {slot.inferred && (
@@ -228,7 +239,29 @@ export function CardDetail({
           </div>
 
           <h3 className="dh">Your copies — {slot.variantLabel}</h3>
-          <CopiesEditor setId={setId} sc={sc} slot={slot} />
+          <CopiesEditor setId={setId} setName={data.name} sc={sc} slot={slot} />
+
+          <h3 className="dh">Activity for this card</h3>
+          {cardHistory.length === 0 ? (
+            <p className="muted small">Nothing logged for this variant yet — adds, purchases, removals and price edits show up here.</p>
+          ) : (
+            <ul className="card-activity">
+              {cardHistory.slice(0, 40).map((e) => (
+                <li key={e.id}>
+                  <div className="card-activity-main">
+                    <b>{activityKindLabel(e.kind)}</b>
+                    {e.copyName && <span className="muted"> · {e.copyName}</span>}
+                    {e.note && <span className="muted"> · {e.note}</span>}
+                    {e.locationLabel && <div className="muted small">{e.locationLabel}</div>}
+                  </div>
+                  <time className="muted small" dateTime={new Date(e.at).toISOString()}>
+                    {new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          )}
+
           {sc.added?.some((a) => a.cardId === slot.cardId) && (
             <div className="row" style={{ marginTop: 12 }}>
               <button

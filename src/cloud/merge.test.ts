@@ -73,6 +73,51 @@ describe('mergeForSync', () => {
     const remote: CollectionState = { ...emptyCollection(), settings: { layout: '2x2', order: 'card' }, updatedAt: 5 };
     expect(mergeForSync(local, remote).settings.layout).toBe('4x4');
   });
+
+  it('unions activity events by id', () => {
+    const local: CollectionState = {
+      ...emptyCollection(),
+      activity: [
+        {
+          id: 'a1',
+          groupId: 'g1',
+          at: 2,
+          kind: 'purchase',
+          setId: 'sv1',
+          setName: 'SV',
+          slotKey: 'a|n',
+          cardName: 'A',
+          localId: '1',
+          variantLabel: 'Normal',
+          copyId: 'c1',
+          copyName: 'Copy 1',
+        },
+      ],
+      updatedAt: 2,
+    };
+    const remote: CollectionState = {
+      ...emptyCollection(),
+      activity: [
+        {
+          id: 'a2',
+          groupId: 'g2',
+          at: 1,
+          kind: 'added',
+          setId: 'sv1',
+          setName: 'SV',
+          slotKey: 'b|n',
+          cardName: 'B',
+          localId: '2',
+          variantLabel: 'Normal',
+          copyId: 'c1',
+          copyName: 'Copy 1',
+        },
+      ],
+      updatedAt: 1,
+    };
+    const out = mergeForSync(local, remote);
+    expect(out.activity?.map((e) => e.id).sort()).toEqual(['a1', 'a2']);
+  });
 });
 
 describe('isEmptyCollection', () => {

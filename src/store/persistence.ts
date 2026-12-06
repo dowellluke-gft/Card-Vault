@@ -62,9 +62,25 @@ export function normalize(raw: unknown): CollectionState {
       sealed: s.sealed && typeof s.sealed === 'object' ? s.sealed : undefined,
       myPrices: s.myPrices && typeof s.myPrices === 'object' ? s.myPrices : undefined,
       sealedCustom: Array.isArray(s.sealedCustom) ? s.sealedCustom.filter((x) => x && x.id && x.name) : undefined,
+      shoppingDismissed:
+        s.shoppingDismissed && typeof s.shoppingDismissed === 'object'
+          ? Object.fromEntries(Object.keys(s.shoppingDismissed).filter(Boolean).map((k) => [k, true as const]))
+          : undefined,
       updatedAt: s.updatedAt ?? Date.now(),
     };
   }
+  const activity = Array.isArray(r.activity)
+    ? r.activity.filter(
+        (e) =>
+          e &&
+          typeof e.id === 'string' &&
+          typeof e.groupId === 'string' &&
+          typeof e.at === 'number' &&
+          typeof e.kind === 'string' &&
+          typeof e.setId === 'string' &&
+          typeof e.slotKey === 'string',
+      )
+    : [];
   return {
     schema: 1,
     sets,
@@ -72,6 +88,7 @@ export function normalize(raw: unknown): CollectionState {
     snapshots: Array.isArray(r.snapshots) ? r.snapshots : [],
     settings: { ...base.settings, ...(r.settings ?? {}) },
     deletedExpenseIds: Array.isArray(r.deletedExpenseIds) ? r.deletedExpenseIds.filter((x) => typeof x === 'string') : undefined,
+    activity,
     updatedAt: r.updatedAt ?? Date.now(),
   };
 }

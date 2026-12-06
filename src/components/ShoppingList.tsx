@@ -5,12 +5,24 @@ import { href } from '../lib/router';
 import { money, todayISO } from '../lib/format';
 import { findLinks } from '../lib/cardInfo';
 import { download, toCsv } from '../lib/csv';
-import { setCollectionOf, startedSetIds, useCollection } from '../store/collection';
+import {
+  dismissShoppingSlot,
+  isReadOnly,
+  purchaseFirstAvailable,
+  setCollectionOf,
+  startedSetIds,
+  undoPurchase,
+  useCollection,
+} from '../store/collection';
 import { copiesNeeding } from '../store/stats';
-import { binderSlots } from '../store/binderSlots';
+import { binderSlots, pageBreakKeys } from '../store/binderSlots';
+import { binderLocation, unknownLocation } from '../store/binderLocation';
+import { isShoppingDismissed } from '../store/purchase';
 import type { Slot } from '../data/types';
 import { ExternalIcon, SearchIcon } from './Icons';
 import { numberSortParts } from '../data/buildSlots';
+import { confirmChange } from '../lib/confirm';
+import { showToast } from '../lib/toast';
 
 interface Line {
   setId: string;
@@ -79,6 +91,7 @@ export function ShoppingList() {
       if (!d) continue;
       const sc = setCollectionOf(collection, id);
       for (const slot of binderSlots(d, sc)) {
+        if (isShoppingDismissed(sc, slot.key)) continue;
         let need = copiesNeeding(sc, slot);
         // One copy only: list what that copy still needs.
         if (copyName) need = need.filter((c) => c.name === copyName);
@@ -141,6 +154,46 @@ export function ShoppingList() {
     rows.push([]);
     rows.push(['Total', '', '', '', '', totalQty, '', '', +total.toFixed(2)]);
     download(`card-vault-shopping-list-${todayISO()}.csv`, toCsv(rows));
+  };
+
+  /**
+   * Shopping list is derived from missing owned slots (per copy). Purchasing marks the first
+   * free copy as owned, so the line drops naturally — no separate "purchased" flag. A rare
+   * shoppingDismissed flag only hides a stale line when every copy already owns the card.
+   */
+  const onPurchased = async (l: Line) => {
+    if (isReadOnly()) return;
+    const sc = setCollectionOf(collection, l.setId);
+    const slots = binderSlots(cached[l.setId]!, sc);
+    const breaks = pageBreakKeys(l.setId, slots, !!cached[l.setId]?.isPromoSet);
+    const loc = binderLocation(slots, l.slot.key, collection.settings.layout, breaks) ?? unknownLocation();
+    const result = purchaseFirstAvailable({
+      setId: l.setId,
+      setName: l.setName,
+      slotKey: l.slot.key,
+      cardName: l.slot.name,
+      localId: l.slot.localId,
+      variantLabel: l.slot.variantLabel,
+      rarity: l.slot.rarity,
+      price: l.slot.price,
+      page: loc.page || undefined,
+      pocket: loc.pocket || undefined,
+      locationLabel: loc.label,
+    });
+    if (!result) {
+      const ok = await confirmChange({
+        title: 'Already owned in every copy',
+        message: `Every copy of ${l.setName} already has #${l.slot.localId} ${l.slot.name} (${l.slot.variantLabel}). Remove it from the shopping list anyway?`,
+        confirmLabel: 'Remove from list',
+      });
+      if (ok) dismissShoppingSlot(l.setId, l.slot.key);
+      return;
+    }
+    showToast({
+      message: `Purchased → ${result.copy.name}${loc.page ? ` · ${loc.label}` : ''}`,
+      actionLabel: 'Undo',
+      onAction: () => undoPurchase(result.groupId),
+    });
   };
 
   if (!started.length) {
@@ -238,7 +291,7 @@ export function ShoppingList() {
               <th className="num">Price</th>
               <th className="num">Line total</th>
               <th className="num">Running total</th>
-              <th className="no-print">Find it</th>
+              <th className="no-print">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -251,9 +304,14 @@ export function ShoppingList() {
                     <td>
                       <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
                         {l.slot.image && <img className="thumb no-print" src={l.slot.image} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />}
-                        <div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
                           <b>#{l.slot.localId} {l.slot.name}</b>
-                          <div className="muted small">{l.slot.rarity}</div>
+                          <div className="muted small">{l.slot.rarity} · {l.slot.variantLabel}</div>
+                          <div className="shop-buy-mobile no-print">
+                            <button type="button" className="btn touch accent" disabled={isReadOnly()} onClick={() => onPurchased(l)}>
+                              Purchased
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -263,8 +321,11 @@ export function ShoppingList() {
                     <td className="num">{money(l.slot.price)}</td>
                     <td className="num"><b>{l.slot.price != null ? money(l.slot.price * l.qty) : '—'}</b></td>
                     <td className="num muted">{money(running)}</td>
-                    <td className="no-print" style={{ whiteSpace: 'nowrap' }}>
-                      <a className="btn small" href={l.links.tcgplayer} target="_blank" rel="noopener noreferrer">TCGplayer <ExternalIcon /></a>{' '}
+                    <td className="no-print shop-actions">
+                      <button type="button" className="btn touch accent" disabled={isReadOnly()} onClick={() => onPurchased(l)}>
+                        Purchased
+                      </button>
+                      <a className="btn small" href={l.links.tcgplayer} target="_blank" rel="noopener noreferrer">TCGplayer <ExternalIcon /></a>
                       <a className="btn small" href={l.links.ebay} target="_blank" rel="noopener noreferrer">eBay <ExternalIcon /></a>
                     </td>
                   </tr>

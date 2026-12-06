@@ -27,6 +27,7 @@ describe('normalize', () => {
     expect(out.settings.layout).toBe('4x4');
     expect(out.settings.order).toBe('card');
     expect(out.schema).toBe(1);
+    expect(out.activity).toEqual([]);
   });
 
   it('keeps sealed, myPrices and added cards when present', () => {
@@ -47,5 +48,38 @@ describe('normalize', () => {
     expect(out.sets.sv1.myPrices).toEqual({ 'a|n': 3.5 });
     expect(out.sets.sv1.added?.[0].key).toBe('x|custom');
     expect(out.sets.sv1.sealedCustom?.[0].name).toBe('ETB');
+  });
+
+  it('keeps activity log and shoppingDismissed', () => {
+    const out = normalize({
+      sets: {
+        sv1: {
+          copies: [{ id: 'c1', name: 'Copy 1' }],
+          owned: {},
+          extras: {},
+          shoppingDismissed: { 'a|n': true },
+        },
+      },
+      activity: [
+        {
+          id: 'e1',
+          groupId: 'g1',
+          at: 1,
+          kind: 'purchase',
+          setId: 'sv1',
+          setName: 'SV',
+          slotKey: 'a|n',
+          cardName: 'A',
+          localId: '1',
+          variantLabel: 'Normal',
+          copyId: 'c1',
+          copyName: 'Copy 1',
+        },
+        { id: 'bad' },
+      ],
+    });
+    expect(out.sets.sv1.shoppingDismissed).toEqual({ 'a|n': true });
+    expect(out.activity).toHaveLength(1);
+    expect(out.activity?.[0].kind).toBe('purchase');
   });
 });

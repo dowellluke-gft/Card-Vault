@@ -712,3 +712,42 @@ h2 { font-size: 18px; }
   .nav::-webkit-scrollbar { display: none; }
   .nav a, .nav button { padding: 8px 10px; min-height: 44px; flex: none; }
 }
+
+/* ---------- Missing highlight (binder findability; keep separate from pocket layout rules) ---------- */
+/* Soft translucent red rings so missing slots/chips stand out without relying on color alone. */
+.binder-hl-missing {
+  --hl-missing-ring: rgba(200, 56, 47, 0.52);
+  --hl-missing-ring-soft: rgba(200, 56, 47, 0.28);
+}
+/* Slot ring when no copy is owned (All copies) or the single copy is missing. */
+.binder-hl-missing .pocket.missing {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.07),
+    inset 0 2px 4px rgba(0, 0, 0, 0.08),
+    inset 0 0 0 2px var(--hl-missing-ring),
+    0 0 0 1.5px var(--hl-missing-ring-soft);
+}
+/* Keep placeholder text readable over the faded art. */
+.binder-hl-missing .pocket.missing .placeholder {
+  color: #2f3646;
+}
+.binder-hl-missing .pocket.missing .placeholder .num {
+  color: #1b2233;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+.binder-hl-missing .pocket.missing .placeholder .nm {
+  color: #1b2233;
+  font-weight: 700;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+.binder-hl-missing .pocket.missing .placeholder .vr {
+  color: #4d5566;
+}
+/* Each missing copy chip in All copies (owned chips stay green / clean). */
+.binder-hl-missing .copy-chip:not(.on) {
+  box-shadow:
+    0 0 0 1.5px rgba(255, 255, 255, 0.9),
+    0 0 0 3px var(--hl-missing-ring);
+}
+/* Single-copy mode has no chips; the slot ring above is the cue.
+   Keep the same soft weight on phones — thicker rings crowd the small grid. */

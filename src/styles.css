@@ -732,6 +732,97 @@ h2 { font-size: 18px; }
   .nav a, .nav button { padding: 8px 10px; min-height: 44px; flex: none; }
 }
 
+/* ---------- Product search (binder / sealed / global) ---------- */
+.cv-search { position: relative; flex: 1 1 240px; min-width: 0; max-width: 520px; }
+.cv-search-field { position: relative; width: 100%; max-width: none; flex: 1 1 auto; }
+.cv-search-field.search { max-width: none; }
+.cv-search-field .input {
+  width: 100%;
+  min-height: 44px;
+  padding-left: 32px;
+  padding-right: 40px;
+}
+.cv-search-clear {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  border: 0; background: transparent; color: var(--ink-3); cursor: pointer;
+  font-size: 22px; line-height: 1; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.cv-search-clear:hover, .cv-search-clear:focus-visible { color: var(--ink); background: rgba(0,0,0,.06); }
+.cv-search-panel {
+  display: flex; flex-direction: column; overflow: hidden;
+  padding: 6px;
+  box-shadow: 0 10px 28px rgba(20, 25, 40, .18);
+  /* Keep above the iPhone home indicator when the panel is bottom-anchored */
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+}
+.cv-search-list {
+  list-style: none; margin: 0; padding: 0; overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.cv-search-option {
+  display: flex; width: 100%; text-align: left;
+  min-height: 44px; padding: 10px 12px; gap: 10px; align-items: flex-start;
+  border: 0; background: transparent; border-radius: 10px; cursor: pointer; color: inherit;
+}
+.cv-search-option:hover, .cv-search-option.on { background: #f3efe6; }
+.cv-search-option.on { outline: 2px solid #89a7e0; outline-offset: -2px; }
+.cv-search-row { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; width: 100%; min-width: 0; }
+.cv-search-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.cv-search-title { font-weight: 650; font-size: 14px; line-height: 1.25; }
+.cv-search-sub { line-height: 1.3; }
+.cv-search-copies { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.cv-search-status { flex: none; align-self: center; }
+.cv-search-empty {
+  padding: 16px 12px; text-align: center; color: var(--ink-3); font-size: 14px;
+  min-height: 44px;
+}
+.cv-search-hint {
+  padding: 8px 10px 4px; border-top: 1px solid var(--line); margin-top: 4px;
+}
+.cv-search-topbar {
+  flex: 1 1 160px; max-width: 280px; margin: 0 4px;
+}
+.cv-search-topbar .input {
+  background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.22); color: #fff;
+  min-height: 40px;
+}
+.cv-search-topbar .input::placeholder { color: rgba(255,255,255,.65); }
+.cv-search-topbar .search svg { color: rgba(255,255,255,.7); }
+.cv-search-topbar .cv-search-clear { color: rgba(255,255,255,.75); }
+.cv-search-topbar .cv-search-clear:hover { background: rgba(255,255,255,.12); color: #fff; }
+.lib-head .cv-search { flex: 1 1 280px; max-width: 560px; }
+.toolbar .cv-search { flex: 1 1 260px; max-width: 480px; }
+
+/* Search jump highlight — beat missing-ring specificity when both apply */
+.pocket-hit .pocket,
+.binder-hl-missing .pocket-hit .pocket {
+  box-shadow: 0 0 0 3px #e8a23a, 0 0 0 6px rgba(232, 162, 58, .35);
+  border-radius: 8px;
+  animation: cv-search-pulse 1.2s ease-in-out 2;
+}
+.sealed-item.sealed-hit {
+  box-shadow: 0 0 0 3px #e8a23a, 0 8px 20px rgba(232, 162, 58, .25);
+  animation: cv-search-pulse 1.2s ease-in-out 2;
+}
+@keyframes cv-search-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px #e8a23a, 0 0 0 6px rgba(232, 162, 58, .2); }
+  50% { box-shadow: 0 0 0 3px #e8a23a, 0 0 0 8px rgba(232, 162, 58, .45); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pocket-hit .pocket, .sealed-item.sealed-hit { animation: none; }
+}
+
+@media (max-width: 640px) {
+  .cv-search, .lib-head .cv-search, .toolbar .cv-search { flex: 1 1 100%; max-width: none; width: 100%; }
+  .cv-search-topbar {
+    order: 5; flex: 1 1 100%; max-width: none; width: 100%; margin: 4px 0 0;
+  }
+  .topbar { flex-wrap: wrap; }
+}
+
 /* ---------- Missing highlight (binder findability; keep separate from pocket layout rules) ---------- */
 /* Soft translucent red rings so missing slots/chips stand out without relying on color alone. */
 .binder-hl-missing {

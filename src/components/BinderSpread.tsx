@@ -75,13 +75,30 @@ interface Props {
   pageAction?: (pageSlots: Slot[]) => ReactNode;
   /** Pockets that must start a new page (the rest of the page before them stays empty, like a printed guide). */
   breakBefore?: Set<string>;
+  /** Jump to the spread that contains this slot key (search / deep link). */
+  focusSlotKey?: string | null;
+  /** Called after a focus jump so the parent can clear focusSlotKey and re-trigger later. */
+  onFocusApplied?: (slotKey: string) => void;
+  /** Slot key to ring-highlight after a search jump. */
+  highlightSlotKey?: string | null;
 }
 
 /**
  * Like a real binder: open it and page 1 lies on the right with the inside cover on the left;
  * after that, pages face each other 2–3, 4–5, … On a phone, one page at a time.
  */
-export function BinderSpread({ slots, layout, resetKey, renderPocket, cover, pageAction, breakBefore }: Props) {
+export function BinderSpread({
+  slots,
+  layout,
+  resetKey,
+  renderPocket,
+  cover,
+  pageAction,
+  breakBefore,
+  focusSlotKey,
+  onFocusApplied,
+  highlightSlotKey,
+}: Props) {
   const { cols, rows } = DIMS[layout];
   const perPage = cols * rows;
   const narrow = useNarrow();
@@ -111,12 +128,24 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket, cover, pag
   const [dir, setDir] = useState<'l' | 'r' | ''>('');
   // Changing filters starts at page 1; changing layout keeps you near the same card.
   const prev = useRef({ perPage, two, view: 0, resetKey });
+  const lastFocus = useRef<string | null>(null);
   let current = view;
   if (prev.current.resetKey !== resetKey) current = 0;
   else if (prev.current.perPage !== perPage || prev.current.two !== two) {
     const was = prev.current;
     const firstSlot = (was.two ? (was.view === 0 ? 0 : 2 * was.view - 1) : was.view) * was.perPage;
     current = pageToView(Math.floor(firstSlot / perPage));
+  }
+  // Search / deep-link: jump to the page that holds focusSlotKey.
+  if (focusSlotKey && focusSlotKey !== lastFocus.current) {
+    const pageIdx = pageList.findIndex((page) => page.some((s) => s.key === focusSlotKey));
+    if (pageIdx >= 0) {
+      current = pageToView(pageIdx);
+      lastFocus.current = focusSlotKey;
+      queueMicrotask(() => onFocusApplied?.(focusSlotKey));
+    }
+  } else if (!focusSlotKey) {
+    lastFocus.current = null;
   }
   if (current !== view) {
     prev.current = { perPage, two, view: current, resetKey };
@@ -144,6 +173,15 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket, cover, pag
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  // After a search jump, bring the highlighted pocket into view (esp. on phones).
+  useEffect(() => {
+    if (!highlightSlotKey) return;
+    const t = window.setTimeout(() => {
+      document.querySelector('.pocket-hit')?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [highlightSlotKey, clamped, layout]);
 
   // Swipe to turn pages on touch screens.
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -244,7 +282,13 @@ export function BinderSpread({ slots, layout, resetKey, renderPocket, cover, pag
               <div key={p} className={`page ${side} ${blank ? 'blank' : ''}`}>
                 <div className="page-grid" style={gridStyle}>
                   {items.map((s) => (
-                    <div key={s.key}>{renderPocket(s)}</div>
+                    <div
+                      key={s.key}
+                      className={s.key === highlightSlotKey ? 'pocket-hit' : undefined}
+                      data-search-hit={s.key === highlightSlotKey ? '1' : undefined}
+                    >
+                      {renderPocket(s)}
+                    </div>
                   ))}
                   {Array.from({ length: perPage - items.length }, (_, k) => (
                     <div key={`e${k}`} className="pocket empty" aria-hidden />

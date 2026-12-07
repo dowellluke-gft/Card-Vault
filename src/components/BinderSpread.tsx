@@ -193,40 +193,58 @@ export function BinderSpread({
     return ps.length > 1 ? `Pages ${ps[0]}–${ps[1]}` : `Page ${ps[0] ?? firstPageOf(v) + 1}`;
   };
 
-  // Size pockets from both viewport width and height so a full page fits when possible.
-  // Binder leather stays full-bleed; the grid is capped to the largest 63:88 pockets that fit.
-  // Toolbar above may scroll away; sticky topbar + pager stay in the height budget.
+  // Size pockets from viewport width AND height (63:88). When height caps the cards,
+  // shrink the binder to the spread content and center it — never leave a blank gutter
+  // inside a full-bleed page (regression from packing a short grid against the spine).
   const gap = narrow ? GAP_NARROW : GAP_DESKTOP;
   const pagePad = narrow ? PAGE_PAD_NARROW : PAGE_PAD_DESKTOP;
   const wrapPad = narrow ? WRAP_PAD_NARROW : WRAP_PAD_DESKTOP;
   // .main horizontal padding (see styles.css)
   const mainPadX = 12;
   const availW = Math.max(280, vw - mainPadX * 2 - wrapPad * 2);
+  // Topbar includes quick-search on binder routes; keep a little extra room so the spread still fits.
+  const topChrome = TOPBAR + (narrow ? 8 : 4);
   const availH = Math.max(
     200,
-    vh - TOPBAR - wrapPad * 2 - pagePad * 2 - PAGE_FOOT - PAGER - FIT_BUFFER,
+    vh - topChrome - wrapPad * 2 - pagePad * 2 - PAGE_FOOT - PAGER - FIT_BUFFER,
   );
   const pocketWFromH = ((availH - (rows - 1) * gap) / rows) * CARD_AR;
 
-  // Compact inside-cover column — keeps set info visible without stealing half the spread.
-  const coverW = showingCover
-    ? Math.round(Math.min(168, Math.max(108, Math.min(availW * 0.16, pocketWFromH * 0.95))))
+  // Compact inside-cover — visible set info without claiming half the spread.
+  // Sized against the eventual card page so the open binder stays balanced.
+  const coverBudget = showingCover
+    ? Math.round(Math.min(200, Math.max(120, Math.min(availW * 0.22, pocketWFromH * 1.05))))
     : 0;
 
-  let pageInnerW: number;
+  let pageInnerCap: number;
   if (!two) {
-    pageInnerW = availW - pagePad * 2;
+    pageInnerCap = availW - pagePad * 2;
   } else if (showingCover) {
-    pageInnerW = availW - SPINE - coverW - pagePad * 2;
+    pageInnerCap = availW - SPINE - coverBudget - pagePad * 2;
   } else {
-    pageInnerW = (availW - SPINE) / 2 - pagePad * 2;
+    pageInnerCap = (availW - SPINE) / 2 - pagePad * 2;
   }
-  const pocketWFromW = (pageInnerW - (cols - 1) * gap) / cols;
+  const pocketWFromW = (pageInnerCap - (cols - 1) * gap) / cols;
   const pocketW = Math.max(narrow ? 64 : 72, Math.min(pocketWFromW, pocketWFromH));
   const gridW = cols * pocketW + (cols - 1) * gap;
+  const pageContentW = gridW + pagePad * 2;
+  const coverW = showingCover ? coverBudget : 0;
+
+  // Content-sized binder (desktop): page fills beside cover / facing page; no dead gutter.
+  let binderMax: number | undefined;
+  if (narrow) {
+    binderMax = undefined;
+  } else if (showingCover) {
+    binderMax = coverW + SPINE + pageContentW + wrapPad * 2;
+  } else {
+    binderMax = 2 * pageContentW + SPINE + wrapPad * 2;
+  }
+  if (binderMax != null) {
+    binderMax = Math.max(560, Math.min(binderMax, vw - mainPadX * 2));
+  }
 
   const wrapStyle: CSSProperties = {
-    width: '100%',
+    width: binderMax != null ? binderMax : '100%',
     maxWidth: '100%',
     margin: '0 auto',
     ['--pocket-gap' as string]: `${gap}px`,
@@ -241,9 +259,16 @@ export function BinderSpread({
   ]
     .filter(Boolean)
     .join(' ');
-  const spreadStyle: CSSProperties | undefined = showingCover
-    ? { gridTemplateColumns: `${coverW}px ${SPINE}px minmax(0, 1fr)` }
-    : undefined;
+  const spreadStyle: CSSProperties | undefined = !two
+    ? undefined
+    : showingCover
+      ? { gridTemplateColumns: `${coverW}px ${SPINE}px minmax(0, ${pageContentW}px)` }
+      : { gridTemplateColumns: `minmax(0, ${pageContentW}px) ${SPINE}px minmax(0, ${pageContentW}px)` };
+  // Grid fills its page exactly (page width == content); keep search/highlight wrappers intact.
+  const gridStyle: CSSProperties = {
+    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+    width: '100%',
+  };
   return (
     <div
       className="binder-wrap"
@@ -260,14 +285,6 @@ export function BinderSpread({
       <div key={`${clamped}-${layout}`} className={spreadClass} style={spreadStyle}>
         {pages.map((p, i) => {
           const side = two && i === 0 ? 'page-left' : 'page-right';
-          // Pack the grid toward the spine when the page is wider than the height-limited cards.
-          const gridMargin = !two ? 'auto' : side === 'page-left' ? 'auto 0' : '0 auto';
-          const gridStyle: CSSProperties = {
-            gridTemplateColumns: `repeat(${cols}, minmax(0, ${pocketW}px))`,
-            width: gridW,
-            maxWidth: '100%',
-            marginInline: gridMargin,
-          };
           let page: ReactNode;
           if (p === -1) {
             page = (

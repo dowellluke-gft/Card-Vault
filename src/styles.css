@@ -208,9 +208,15 @@ h2 { font-size: 18px; }
 }
 .pocket .art { position: absolute; inset: 4px; border-radius: 4px; overflow: hidden; background: #cfd3da; }
 .pocket .art img { width: 100%; height: 100%; object-fit: cover; }
-.pocket.missing .art img { filter: grayscale(1) contrast(.85); opacity: .16; }
+/* Missing: keep art clearly recognizable; red ring + gray chips mark “not owned”. */
+.pocket.missing .art img { filter: none; opacity: 1; }
 .pocket.partial .art img { filter: grayscale(.55); opacity: .62; }
 .pocket.missing .art { background: #d5d9df; }
+/* No-image missing slots: full-contrast name / # / rarity (no washed-out gray text). */
+.pocket.missing.noimg .placeholder { color: #1b2233; }
+.pocket.missing.noimg .placeholder .num { color: #121826; font-weight: 900; }
+.pocket.missing.noimg .placeholder .nm { color: #121826; font-weight: 750; }
+.pocket.missing.noimg .placeholder .vr { color: #3d4658; font-weight: 650; }
 .pocket .foil {
   position: absolute; inset: 4px; border-radius: 4px; z-index: 1; pointer-events: none; mix-blend-mode: color-dodge; opacity: .38;
   background: linear-gradient(125deg, transparent 15%, rgba(255,120,200,.55) 30%, rgba(120,220,255,.55) 45%, rgba(255,240,140,.55) 60%, transparent 78%);
@@ -837,21 +843,21 @@ h2 { font-size: 18px; }
     inset 0 0 0 2px var(--hl-missing-ring),
     0 0 0 1.5px var(--hl-missing-ring-soft);
 }
-/* Keep placeholder text readable over the faded art. */
-.binder-hl-missing .pocket.missing .placeholder {
-  color: #2f3646;
-}
-.binder-hl-missing .pocket.missing .placeholder .num {
+/* No-image missing: keep # / name readable when the red ring is on. */
+.binder-hl-missing .pocket.missing.noimg .placeholder {
   color: #1b2233;
+}
+.binder-hl-missing .pocket.missing.noimg .placeholder .num {
+  color: #121826;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
 }
-.binder-hl-missing .pocket.missing .placeholder .nm {
-  color: #1b2233;
-  font-weight: 700;
+.binder-hl-missing .pocket.missing.noimg .placeholder .nm {
+  color: #121826;
+  font-weight: 750;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
 }
-.binder-hl-missing .pocket.missing .placeholder .vr {
-  color: #4d5566;
+.binder-hl-missing .pocket.missing.noimg .placeholder .vr {
+  color: #3d4658;
 }
 /* Each missing copy chip in All copies (owned chips stay green / clean). */
 .binder-hl-missing .copy-chip:not(.on) {

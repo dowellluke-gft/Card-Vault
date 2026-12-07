@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SEALED_KIND_ORDER, sealedKind, type SealedData, type SealedProduct } from '../data/sealed';
 import { addCustomSealed, removeCustomSealed, setSealedQty, updateCustomSealed } from '../store/collection';
 import { sealedStats } from '../store/stats';
 import type { SetCollection } from '../store/types';
 import { dateLabel, money } from '../lib/format';
-import { ExternalIcon, SearchIcon } from './Icons';
+import { ExternalIcon } from './Icons';
+import { scoreSealed } from '../lib/search';
+import { SealedSearch } from './search/SealedSearch';
 
 function Qty({ value, onChange, label }: { value: number; onChange: (n: number) => void; label: string }) {
   return (
@@ -27,20 +29,47 @@ function ProductImage({ src }: { src?: string }) {
   return <div className="sealed-img">{src && !failed ? <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} /> : <span>📦</span>}</div>;
 }
 
-export function SealedPanel({ setId, setName, sc, data }: { setId: string; setName: string; sc: SetCollection; data: SealedData | null | undefined }) {
+export function SealedPanel({
+  setId,
+  setName,
+  sc,
+  data,
+  focusProductId,
+  onFocusConsumed,
+}: {
+  setId: string;
+  setName: string;
+  sc: SetCollection;
+  data: SealedData | null | undefined;
+  focusProductId?: string | null;
+  onFocusConsumed?: () => void;
+}) {
   const [q, setQ] = useState('');
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [hideCases, setHideCases] = useState(true);
   const [custom, setCustom] = useState({ name: '', price: '' });
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const st = sealedStats(sc, data?.products);
+  const setFilterQuery = useCallback((next: string) => setQ(next), []);
+
+  const products = data?.products ?? [];
 
   const groups = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const list = (data?.products ?? []).filter((p) => {
+    const needle = q.trim();
+    const list = products.filter((p) => {
       const qty = sc.sealed?.[String(p.id)] ?? 0;
       if (ownedOnly && !qty) return false;
-      if (needle && !p.name.toLowerCase().includes(needle)) return false;
       if (hideCases && !qty && (sealedKind(p.name) === 'Cases' || sealedKind(p.name) === 'Displays')) return false;
+      if (needle) {
+        const hit = scoreSealed(needle, {
+          id: String(p.id),
+          name: p.name,
+          kind: sealedKind(p.name),
+          setId,
+          setName,
+        });
+        if (!hit) return false;
+      }
       return true;
     });
     const byKind = new Map<string, SealedProduct[]>();
@@ -52,7 +81,37 @@ export function SealedPanel({ setId, setName, sc, data }: { setId: string; setNa
       kind: k,
       products: byKind.get(k)!.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity)),
     }));
-  }, [data, q, ownedOnly, hideCases, sc.sealed]);
+  }, [products, q, ownedOnly, hideCases, sc.sealed, setId, setName]);
+
+  const pickProduct = useCallback(
+    (p: SealedProduct) => {
+      const id = String(p.id);
+      setHighlightId(id);
+      // Cases/displays may be hidden — reveal them when jumping to one.
+      if (sealedKind(p.name) === 'Cases' || sealedKind(p.name) === 'Displays') setHideCases(false);
+      setOwnedOnly(false);
+      requestAnimationFrame(() => {
+        document.querySelector(`[data-sealed-id="${id.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!focusProductId || !products.length) return;
+    const p = products.find((x) => String(x.id) === focusProductId);
+    if (p) pickProduct(p);
+    onFocusConsumed?.();
+  }, [focusProductId, products, pickProduct, onFocusConsumed]);
+
+  useEffect(() => {
+    if (!highlightId) return;
+    const t = window.setTimeout(() => setHighlightId(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [highlightId]);
 
   const customPrice = custom.price.trim() ? Number(custom.price.replace(/[$,]/g, '')) : null;
   const customValid = custom.name.trim() && (customPrice == null || (Number.isFinite(customPrice) && customPrice >= 0));
@@ -64,10 +123,15 @@ export function SealedPanel({ setId, setName, sc, data }: { setId: string; setNa
           <span className="muted small">Sealed you own</span>
           <b>{st.items} {st.items === 1 ? 'item' : 'items'} · {money(st.value)}</b>
         </div>
-        <div className="search">
-          <SearchIcon />
-          <input className="input" placeholder="Search products…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search sealed products" />
-        </div>
+        <SealedSearch
+          products={products}
+          setName={setName}
+          setId={setId}
+          qtyOf={(id) => sc.sealed?.[String(id)] ?? 0}
+          filterQuery={q}
+          onFilterQueryChange={setFilterQuery}
+          onPick={pickProduct}
+        />
         <label className="row small" style={{ gap: 6 }}>
           <input type="checkbox" checked={ownedOnly} onChange={(e) => setOwnedOnly(e.target.checked)} /> Only what I own
         </label>
@@ -91,8 +155,13 @@ export function SealedPanel({ setId, setName, sc, data }: { setId: string; setNa
           <div className="sealed-grid">
             {g.products.map((p) => {
               const qty = sc.sealed?.[String(p.id)] ?? 0;
+              const id = String(p.id);
               return (
-                <div key={p.id} className={`sealed-item card ${qty ? 'owned' : ''}`}>
+                <div
+                  key={p.id}
+                  data-sealed-id={id}
+                  className={`sealed-item card ${qty ? 'owned' : ''}${highlightId === id ? ' sealed-hit' : ''}`}
+                >
                   <ProductImage src={p.image} />
                   <div className="sealed-body">
                     <div className="sealed-name">{p.name.replace(new RegExp(`^${setName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*`, 'i'), '') || p.name}</div>
@@ -113,7 +182,11 @@ export function SealedPanel({ setId, setName, sc, data }: { setId: string; setNa
           </div>
         </section>
       ))}
-      {data && !groups.length && <p className="muted">No products match.</p>}
+      {data && !groups.length && (
+        <div className="empty-state" style={{ color: 'var(--ink-3)' }}>
+          {q.trim() ? `No sealed products match “${q.trim()}”.` : 'No products match.'}
+        </div>
+      )}
 
       <section className="sealed-group">
         <h3 className="dh">Added by you</h3>

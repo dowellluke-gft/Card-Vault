@@ -13,9 +13,10 @@ import { AddCardsModal } from './AddCardsModal';
 import { SealedPanel } from './SealedPanel';
 import { confirmChange, setConfirmChanges, useConfirmChanges } from '../lib/confirm';
 import { useSealed } from '../lib/useSealed';
+import { takeBinderJump } from '../lib/binderJump';
 import { ALL, defaultCopyView, ownedCountFor, resolveCopyView, type CopyView } from '../store/stats';
 import type { Slot } from '../data/types';
-import { BackIcon, SearchIcon } from './Icons';
+import { BackIcon } from './Icons';
 import { SetLogo } from './SetLogo';
 import { BinderSpread } from './BinderSpread';
 import { Pocket } from './Pocket';
@@ -24,6 +25,7 @@ import { CopiesEditor } from './CopiesEditor';
 import { CardDetail } from './CardDetail';
 import { Modal } from './Modal';
 import { SummaryBar } from './SummaryBar';
+import { BinderSearch } from './search/BinderSearch';
 
 type Show = 'all' | 'have' | 'missing';
 type Sort = 'set' | 'cheap' | 'expensive';
@@ -69,13 +71,15 @@ export function Binder({ setId }: { setId: string }) {
   const [sort, setSort] = useSessionState<Sort>(`cv:sort:${setId}`, 'set');
   const [tab, setTab] = useSessionState<'cards' | 'sealed'>(`cv:tab:${setId}`, 'cards');
   const sealed = useSealed(setId);
-  const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('');
   const [variant, setVariant] = useState('');
   const [manage, setManage] = useState(false);
   const [panelSlot, setPanelSlot] = useState<Slot | null>(null);
   const [detailSlot, setDetailSlot] = useState<Slot | null>(null);
   const [showExtras, setShowExtras] = useState(false);
+  const [focusSlotKey, setFocusSlotKey] = useState<string | null>(null);
+  const [highlightSlotKey, setHighlightSlotKey] = useState<string | null>(null);
+  const [sealedFocusId, setSealedFocusId] = useState<string | null>(null);
 
   useEffect(() => {
     if (viewRaw !== view) setView(view);
@@ -90,9 +94,46 @@ export function Binder({ setId }: { setId: string }) {
   const askFirst = useConfirmChanges();
   const backGroupCount = useMemo(() => (data ? backGroups(data, sc).length : 0), [data, sc]);
 
+  // Deep link / global search: land on a card or sealed product once set data is ready.
+  useEffect(() => {
+    if (!data) return;
+    const jump = takeBinderJump(setId);
+    if (!jump) return;
+    if (jump.tab === 'sealed') {
+      setTab('sealed');
+      setSealedFocusId(jump.sealedId);
+      return;
+    }
+    setTab('cards');
+    setShow('all');
+    setRarity('');
+    setVariant('');
+    setFocusSlotKey(jump.slotKey);
+    setHighlightSlotKey(jump.slotKey);
+  }, [data, setId, setTab, setShow]);
+
+  useEffect(() => {
+    if (!highlightSlotKey) return;
+    const t = window.setTimeout(() => setHighlightSlotKey(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [highlightSlotKey]);
+
+  const jumpToSlot = useCallback(
+    (slot: Slot) => {
+      // Ensure the pocket is visible in the current filter set.
+      setShow('all');
+      setRarity('');
+      setVariant('');
+      setFocusSlotKey(null);
+      setHighlightSlotKey(slot.key);
+      // Clear then set so BinderSpread can re-jump to the same key.
+      queueMicrotask(() => setFocusSlotKey(slot.key));
+    },
+    [setShow],
+  );
+
   const filtered = useMemo(() => {
     if (!data) return [];
-    const needle = q.trim().toLowerCase().replace(/^#/, '');
     const total = view === ALL ? sc.copies.length : 1;
     const haveOf = (s: Slot) => (view === ALL ? ownedCountFor(sc, s.key) : sc.owned[view]?.[s.key] ? 1 : 0);
     const out = all.filter((s) => {
@@ -101,11 +142,6 @@ export function Binder({ setId }: { setId: string }) {
       if (show === 'have' && haveOf(s) === 0) return false;
       // In "All copies", missing = at least one copy still needs it.
       if (show === 'missing' && haveOf(s) >= total) return false;
-      if (needle) {
-        const num = s.localId.toLowerCase();
-        const strip = (x: string) => x.replace(/^0+(?=\d)/, '');
-        if (!s.name.toLowerCase().includes(needle) && num !== needle && strip(num) !== strip(needle)) return false;
-      }
       return true;
     });
     if (show === 'missing' && sort !== 'set') {
@@ -117,12 +153,17 @@ export function Binder({ setId }: { setId: string }) {
       });
     }
     return out;
-  }, [data, all, q, rarity, variant, show, sort, view, sc]);
+  }, [data, all, rarity, variant, show, sort, view, sc]);
 
+  // Page breaks for the full binder (search locations) vs the filtered spread.
+  const fullBreaks = useMemo(
+    () => (data && order === 'card' ? pageBreakKeys(data.id, all, data.isPromoSet) : undefined),
+    [data, order, all],
+  );
   // A guide-style binder starts its promos on a fresh page — only when showing every pocket in binder order.
   const breaks = useMemo(
-    () => (data && order === 'card' && filtered.length === all.length ? pageBreakKeys(data.id, all, data.isPromoSet) : undefined),
-    [data, order, filtered, all],
+    () => (filtered.length === all.length ? fullBreaks : undefined),
+    [filtered.length, all.length, fullBreaks],
   );
 
   // Extras that could fill a gap in another copy.
@@ -243,7 +284,14 @@ export function Binder({ setId }: { setId: string }) {
           </div>
 
           {tab === 'sealed' ? (
-            <SealedPanel setId={setId} setName={summary.name} sc={sc} data={sealed} />
+            <SealedPanel
+              setId={setId}
+              setName={summary.name}
+              sc={sc}
+              data={sealed}
+              focusProductId={sealedFocusId}
+              onFocusConsumed={() => setSealedFocusId(null)}
+            />
           ) : (
           <>
           <div className="toolbar card">
@@ -259,10 +307,14 @@ export function Binder({ setId }: { setId: string }) {
                 <option value="expensive">Most expensive first</option>
               </select>
             )}
-            <div className="search">
-              <SearchIcon />
-              <input className="input" placeholder="Search name or number…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search cards" />
-            </div>
+            <BinderSearch
+              slots={all}
+              sc={sc}
+              view={view}
+              layout={layout}
+              breakBefore={fullBreaks}
+              onJump={jumpToSlot}
+            />
             <select className="select" value={rarity} onChange={(e) => setRarity(e.target.value)} aria-label="Filter by rarity">
               <option value="">All rarities</option>
               {rarities.map((r) => <option key={r}>{r}</option>)}
@@ -321,7 +373,10 @@ export function Binder({ setId }: { setId: string }) {
               slots={filtered}
               layout={layout}
               breakBefore={breaks}
-              resetKey={`${q}|${rarity}|${variant}|${show}|${sort}|${view}|${order}`}
+              resetKey={`${rarity}|${variant}|${show}|${sort}|${view}|${order}`}
+              focusSlotKey={focusSlotKey}
+              onFocusApplied={() => setFocusSlotKey(null)}
+              highlightSlotKey={highlightSlotKey}
               cover={
                 <div className="cover-inner">
                   {summary.logo && <SetLogo src={summary.logo} name={summary.name} />}

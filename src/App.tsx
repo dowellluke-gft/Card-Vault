@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { href, useRoute } from './lib/router';
 import { BackupModal } from './components/BackupModal';
 import { useUpdateAvailable } from './lib/updateCheck';
@@ -8,12 +8,16 @@ import { ToastHost } from './lib/toast';
 import { JoinInvite } from './components/JoinInvite';
 import { InstallHint } from './components/InstallHint';
 import { ShareInviteButton } from './components/ShareInvite';
-import { useCollection, useStoreStatus } from './store/collection';
+import { startedSetIds, useCollection, useStoreStatus } from './store/collection';
 import { pendingCount } from './store/activity';
 import { Library } from './components/Library';
 import { Binder } from './components/Binder';
 import { ShoppingList } from './components/ShoppingList';
 import { Activity } from './components/Activity';
+import { useCatalog } from './lib/useCatalog';
+import { useCachedSets } from './lib/useSetData';
+import { useSealedMany } from './lib/useSealed';
+import { GlobalSearch } from './components/search/GlobalSearch';
 
 export function App() {
   const route = useRoute();
@@ -22,6 +26,12 @@ export function App() {
   const toPlace = pendingCount(collection.activity ?? []);
   const [backupOpen, setBackupOpen] = useState(false);
   const updateReady = useUpdateAvailable();
+  const { catalog } = useCatalog();
+  const started = startedSetIds(collection);
+  const cached = useCachedSets(started);
+  const sealedMap = useSealedMany(started);
+  const headerSets = useMemo(() => catalog?.sets ?? [], [catalog]);
+  const showHeaderSearch = route.name !== 'library';
   return (
     <>
       <header className="topbar">
@@ -29,6 +39,16 @@ export function App() {
           <div className="brand-mark" aria-hidden />
           <span>Card Vault</span>
         </a>
+        {showHeaderSearch && catalog && (
+          <GlobalSearch
+            className="cv-search-topbar"
+            compact
+            sets={headerSets}
+            cachedSets={cached}
+            sealedMap={sealedMap}
+            placeholder="Quick search…"
+          />
+        )}
         <nav className="nav">
           <a href={href.library()} className={route.name === 'library' ? 'active' : ''}>Library</a>
           <a href={href.shopping()} className={route.name === 'shopping' ? 'active' : ''}>Shopping list</a>

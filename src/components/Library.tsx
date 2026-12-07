@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { refreshCatalog, useCatalog } from '../lib/useCatalog';
 import { useCachedSets } from '../lib/useSetData';
 import { href } from '../lib/router';
@@ -6,16 +6,14 @@ import { money, pct, year } from '../lib/format';
 import { setCollectionOf, startedSetIds, useCollection } from '../store/collection';
 import { ALL, computeStats, sealedStats } from '../store/stats';
 import { useSealedMany } from '../lib/useSealed';
-import type { SetSummary } from '../data/types';
 import { SUBSETS, SUBSET_PARENT } from '../data/subsets';
-import { SearchIcon } from './Icons';
 import { SetLogo } from './SetLogo';
 import { HomeSummary } from './HomeSummary';
+import { GlobalSearch } from './search/GlobalSearch';
 
 export function Library() {
   const { catalog, loading, error } = useCatalog();
   const collection = useCollection();
-  const [q, setQ] = useState('');
   const started = startedSetIds(collection);
   const startedKey = started.join(',');
   const startedIds = useMemo(() => new Set(startedKey.split(',')), [startedKey]);
@@ -24,9 +22,6 @@ export function Library() {
 
   const groups = useMemo(() => {
     if (!catalog) return [];
-    const needle = q.trim().toLowerCase();
-    const match = (s: SetSummary) =>
-      !needle || s.name.toLowerCase().includes(needle) || s.seriesName.toLowerCase().includes(needle) || s.id.toLowerCase() === needle;
     // Newest era first; the catch-all "Miscellaneous" goes last.
     const series = [...catalog.series].sort((a, b) => (a.id === 'misc' ? 1 : b.id === 'misc' ? -1 : b.order - a.order));
     return series
@@ -35,20 +30,19 @@ export function Library() {
         // Subsets (Classic Collection, Trainer Gallery…) live inside their main set's binder, so hide their own tile
         // unless you already started tracking it separately.
         sets: catalog.sets
-          .filter((s) => s.seriesId === se.id && match(s) && (!SUBSET_PARENT[s.id] || startedIds.has(s.id)))
+          .filter((s) => s.seriesId === se.id && (!SUBSET_PARENT[s.id] || startedIds.has(s.id)))
           .sort((a, b) => b.order - a.order),
       }))
       .filter((g) => g.sets.length);
-  }, [catalog, q, startedIds]);
+  }, [catalog, startedIds]);
 
   const mySets = useMemo(() => {
     if (!catalog) return [];
-    const needle = q.trim().toLowerCase();
     return started
       .map((id) => catalog.sets.find((s) => s.id === id))
-      .filter((s): s is SetSummary => !!s && (!needle || s.name.toLowerCase().includes(needle)))
+      .filter((s): s is NonNullable<typeof s> => !!s)
       .sort((a, b) => b.order - a.order);
-  }, [catalog, started.join(','), q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [catalog, started.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading && !catalog)
     return (
@@ -72,10 +66,12 @@ export function Library() {
         <h1>Library</h1>
         <span className="muted small">{catalog.sets.length} sets · grouped by era</span>
         <div className="spacer" />
-        <div className="search">
-          <SearchIcon />
-          <input className="input" placeholder="Search sets by name…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search sets" />
-        </div>
+        <GlobalSearch
+          sets={catalog.sets}
+          cachedSets={cached}
+          sealedMap={sealedMap}
+          placeholder="Search cards, sealed, or sets…"
+        />
       </div>
 
       <HomeSummary setIds={started} cached={cached} />
@@ -141,7 +137,6 @@ export function Library() {
           </div>
         </section>
       ))}
-      {!groups.length && <p className="muted">No sets match “{q}”.</p>}
     </div>
   );
 }

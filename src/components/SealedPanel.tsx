@@ -125,12 +125,22 @@ export function SealedPanel({
         </div>
         <SealedSearch
           products={products}
+          customProducts={(sc.sealedCustom ?? []).map((c) => ({ id: c.id, name: c.name, qty: c.qty }))}
           setName={setName}
           setId={setId}
           qtyOf={(id) => sc.sealed?.[String(id)] ?? 0}
           filterQuery={q}
           onFilterQueryChange={setFilterQuery}
           onPick={pickProduct}
+          onPickCustom={(id) => {
+            setHighlightId(id);
+            requestAnimationFrame(() => {
+              document.querySelector(`[data-sealed-id="${id.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`)?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'center',
+              });
+            });
+          }}
         />
         <label className="row small" style={{ gap: 6 }}>
           <input type="checkbox" checked={ownedOnly} onChange={(e) => setOwnedOnly(e.target.checked)} /> Only what I own
@@ -193,7 +203,11 @@ export function SealedPanel({
         {(sc.sealedCustom ?? []).length > 0 && (
           <div className="sealed-grid">
             {(sc.sealedCustom ?? []).map((c) => (
-              <div key={c.id} className={`sealed-item card ${c.qty ? 'owned' : ''}`}>
+              <div
+                key={c.id}
+                data-sealed-id={c.id}
+                className={`sealed-item card ${c.qty ? 'owned' : ''}${highlightId === c.id ? ' sealed-hit' : ''}`}
+              >
                 <ProductImage />
                 <div className="sealed-body">
                   <div className="sealed-name">{c.name}</div>

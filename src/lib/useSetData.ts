@@ -18,6 +18,17 @@ export function getRemembered(id: string) {
   return memory.get(id);
 }
 
+/** Set ids held in the session memory map (opened this visit). */
+export function rememberedSetIds(): string[] {
+  return [...memory.keys()];
+}
+
+/** Subscribe to set-memory changes (for global search coverage). */
+export function subscribeRemembered(listener: (id: string) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export interface SetLoadState {
   data?: SetData;
   loading: boolean;

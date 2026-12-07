@@ -143,6 +143,15 @@ export function BinderSpread({
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // After a search jump, bring the highlighted pocket into view (esp. on phones).
+  useEffect(() => {
+    if (!highlightSlotKey) return;
+    const t = window.setTimeout(() => {
+      document.querySelector('.pocket-hit')?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [highlightSlotKey, clamped, layout]);
+
   // Swipe to turn pages on touch screens.
   const touch = useRef<{ x: number; y: number } | null>(null);
 

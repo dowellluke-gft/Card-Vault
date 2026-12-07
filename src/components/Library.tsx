@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { refreshCatalog, useCatalog } from '../lib/useCatalog';
-import { useCachedSets } from '../lib/useSetData';
+import { rememberedSetIds, subscribeRemembered, useCachedSets } from '../lib/useSetData';
 import { href } from '../lib/router';
 import { money, pct, year } from '../lib/format';
 import { setCollectionOf, startedSetIds, useCollection } from '../store/collection';
@@ -17,8 +17,14 @@ export function Library() {
   const started = startedSetIds(collection);
   const startedKey = started.join(',');
   const startedIds = useMemo(() => new Set(startedKey.split(',')), [startedKey]);
-  const cached = useCachedSets(started);
-  const sealedMap = useSealedMany(started);
+  const [memoryTick, setMemoryTick] = useState(0);
+  useEffect(() => subscribeRemembered(() => setMemoryTick((n) => n + 1)), []);
+  const searchIds = useMemo(() => {
+    void memoryTick;
+    return [...new Set([...started, ...rememberedSetIds()])];
+  }, [startedKey, memoryTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cached = useCachedSets(searchIds);
+  const sealedMap = useSealedMany(searchIds);
 
   const groups = useMemo(() => {
     if (!catalog) return [];

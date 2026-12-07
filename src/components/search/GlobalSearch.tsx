@@ -105,7 +105,7 @@ export function GlobalSearch({
       getResultId={(hit) => hit.id}
       emptyMessage={
         debounced.trim()
-          ? `No matches for “${debounced.trim()}”. Card hits need a set you’ve opened before.`
+          ? `No matches for “${debounced.trim()}”. Sets always search; card & sealed hits need sets cached on this device.`
           : 'No matches.'
       }
       footerHint="↑↓ · Enter opens · Esc clears"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { href, useRoute } from './lib/router';
 import { BackupModal } from './components/BackupModal';
 import { useUpdateAvailable } from './lib/updateCheck';
@@ -15,7 +15,7 @@ import { Binder } from './components/Binder';
 import { ShoppingList } from './components/ShoppingList';
 import { Activity } from './components/Activity';
 import { useCatalog } from './lib/useCatalog';
-import { useCachedSets } from './lib/useSetData';
+import { rememberedSetIds, subscribeRemembered, useCachedSets } from './lib/useSetData';
 import { useSealedMany } from './lib/useSealed';
 import { GlobalSearch } from './components/search/GlobalSearch';
 
@@ -28,8 +28,15 @@ export function App() {
   const updateReady = useUpdateAvailable();
   const { catalog } = useCatalog();
   const started = startedSetIds(collection);
-  const cached = useCachedSets(started);
-  const sealedMap = useSealedMany(started);
+  const startedKey = started.join(',');
+  const [memoryTick, setMemoryTick] = useState(0);
+  useEffect(() => subscribeRemembered(() => setMemoryTick((n) => n + 1)), []);
+  const searchIds = useMemo(() => {
+    void memoryTick;
+    return [...new Set([...started, ...rememberedSetIds()])];
+  }, [startedKey, memoryTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cached = useCachedSets(searchIds);
+  const sealedMap = useSealedMany(searchIds);
   const headerSets = useMemo(() => catalog?.sets ?? [], [catalog]);
   const showHeaderSearch = route.name !== 'library';
   return (

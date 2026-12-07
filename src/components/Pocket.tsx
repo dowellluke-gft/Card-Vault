@@ -55,7 +55,8 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
           <img src={slot.image} alt="" loading="lazy" decoding="async" onError={() => setImgFailed(true)} draggable={false} />
         )}
       </div>
-      {state !== 'missing' && isFoil(slot.variantKey) && <div className="foil" aria-hidden />}
+      {/* Same foil sheen on missing as on partial/owned so art treatment matches. */}
+      {isFoil(slot.variantKey) && <div className="foil" aria-hidden />}
       {showPlaceholder && (
         <div className="placeholder" style={state === 'partial' ? { color: '#2b3346' } : undefined}>
           {state !== 'partial' && (

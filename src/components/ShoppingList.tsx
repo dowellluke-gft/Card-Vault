@@ -14,10 +14,15 @@ import {
   undoPurchase,
   useCollection,
 } from '../store/collection';
-import { copiesNeeding } from '../store/stats';
 import { binderSlots, pageBreakKeys } from '../store/binderSlots';
 import { binderLocation, unknownLocation } from '../store/binderLocation';
 import { isShoppingDismissed } from '../store/purchase';
+import {
+  shoppingCardSubtitle,
+  shoppingCardTitle,
+  shoppingNeedCopiesLabel,
+  shoppingNeedLines,
+} from '../store/shoppingNeeds';
 import type { Slot } from '../data/types';
 import { ExternalIcon, SearchIcon } from './Icons';
 import { confirmChange } from '../lib/confirm';
@@ -28,7 +33,6 @@ import {
   SHOPPING_SORT_OPTIONS,
   VARIANT_KINDS,
   cycleShoppingSort,
-  filterCopiesNeeding,
   filterShoppingLines,
   isAllSelected,
   matchesMulti,
@@ -124,6 +128,7 @@ export function ShoppingList() {
   }, [started.join(','), collection, filters.sets.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Candidate lines before rarity/kind/group/search/price — set + copy multi-select applied here so menus stay useful.
+  // Needs are per exact slot key (card + printing); owning Holo never clears Reverse Holo of the same number.
   const all = useMemo(() => {
     const out: Line[] = [];
     for (const id of started) {
@@ -131,17 +136,19 @@ export function ShoppingList() {
       const d = cached[id];
       if (!d) continue;
       const sc = setCollectionOf(collection, id);
-      for (const slot of binderSlots(d, sc)) {
-        if (isShoppingDismissed(sc, slot.key)) continue;
-        const need = filterCopiesNeeding(copiesNeeding(sc, slot), filters.copies, copyNames);
-        if (!need.length) continue;
+      const needs = shoppingNeedLines(sc, binderSlots(d, sc), {
+        copyNames: filters.copies,
+        availableCopyNames: copyNames,
+        isDismissed: (slotKey) => isShoppingDismissed(sc, slotKey),
+      });
+      for (const need of needs) {
         out.push({
           setId: id,
           setName: d.name,
-          slot,
-          qty: need.length,
-          copies: need.map((c) => c.name),
-          links: findLinks(slot, d.name, d.official),
+          slot: need.slot,
+          qty: need.qty,
+          copies: need.copies,
+          links: findLinks(need.slot, d.name, d.official),
           isPromoSet: !!d.isPromoSet,
         });
       }
@@ -393,14 +400,21 @@ export function ShoppingList() {
               let running = 0;
               return lines.map((l) => {
                 running += l.qty * (l.slot.price ?? 0);
+                const title = shoppingCardTitle(l.slot);
+                const { variant, rarity } = shoppingCardSubtitle(l.slot);
+                const needLabel = shoppingNeedCopiesLabel(l.copies);
                 return (
                   <tr key={l.setId + l.slot.key}>
                     <td>
                       <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
                         {l.slot.image && <img className="thumb no-print" src={l.slot.image} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />}
                         <div style={{ minWidth: 0, flex: 1 }}>
-                          <b>#{l.slot.localId} {l.slot.name}</b>
-                          <div className="muted small">{l.slot.rarity} · {l.slot.variantLabel}</div>
+                          <b>{title}</b>
+                          <div className="shop-card-sub small">
+                            <span className="shop-variant">{variant}</span>
+                            <span className="muted"> · {rarity}</span>
+                          </div>
+                          {needLabel && <div className="shop-need-copy small">{needLabel}</div>}
                           <div className="shop-buy-mobile no-print">
                             <button type="button" className="btn touch accent" disabled={isReadOnly()} onClick={() => onPurchased(l)}>
                               Purchased
@@ -410,8 +424,11 @@ export function ShoppingList() {
                       </div>
                     </td>
                     <td><a href={href.set(l.setId)}>{l.setName}</a></td>
-                    <td>{l.slot.variantLabel}</td>
-                    <td className="num" title={l.copies.join(', ')}><b>{l.qty}</b>{l.qty > 1 && <div className="muted small">{l.copies.length > 3 ? `${l.copies.length} copies` : l.copies.join(', ')}</div>}</td>
+                    <td><span className="shop-variant">{l.slot.variantLabel}</span></td>
+                    <td className="num" title={l.copies.join(', ')}>
+                      <b>{l.qty}</b>
+                      {needLabel && <div className="shop-need-copy small">{needLabel}</div>}
+                    </td>
                     <td className="num">{money(l.slot.price)}</td>
                     <td className="num"><b>{l.slot.price != null ? money(l.slot.price * l.qty) : '—'}</b></td>
                     <td className="num muted">{money(running)}</td>

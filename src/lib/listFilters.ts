@@ -185,9 +185,16 @@ export function filterShoppingLines<T extends FilterableSlotLine>(
     if (filters.maxPrice && cap > 0 && (l.slot.price == null || l.slot.price > cap)) return false;
     if (needle) {
       const name = l.slot.name.toLowerCase();
-      const num = l.slot.localId.toLowerCase().replace(/^0+(?=\d)/, '');
-      const want = needle.replace(/^0+(?=\d)/, '');
-      if (!name.includes(needle) && num !== want) return false;
+      const variant = l.slot.variantLabel.toLowerCase();
+      // Match name, printing label, or primary card number (leading zeros ignored) —
+      // so "63" hits both #63 and #063/128, while "reverse" / "favorite" split same-name rows.
+      const primaryNum = (id: string) => {
+        const m = id.toLowerCase().match(/(\d+)/);
+        return (m ? m[1] : id.toLowerCase()).replace(/^0+(?=\d)/, '');
+      };
+      const want = primaryNum(needle);
+      const num = primaryNum(l.slot.localId);
+      if (!name.includes(needle) && !variant.includes(needle) && !(want && num === want)) return false;
     }
     return true;
   });

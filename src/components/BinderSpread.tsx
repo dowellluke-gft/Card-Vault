@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Slot } from '../data/types';
 import type { Layout } from '../store/types';
 import { ChevronLeft, ChevronRight } from './Icons';
@@ -9,6 +9,23 @@ const DIMS: Record<Layout, { cols: number; rows: number }> = {
   '4x3': { cols: 4, rows: 3 },
   '4x4': { cols: 4, rows: 4 },
 };
+
+/** Trading-card width / height (≈ 63×88 mm). */
+const CARD_AR = 63 / 88;
+
+/** Keep in sync with binder spacing tokens in styles.css. */
+const GAP_DESKTOP = 4;
+const GAP_NARROW = 3;
+const PAGE_PAD_DESKTOP = 6;
+const PAGE_PAD_NARROW = 4;
+const WRAP_PAD_DESKTOP = 10;
+const WRAP_PAD_NARROW = 6;
+const SPINE = 18;
+const PAGE_FOOT = 28;
+const PAGER = 52;
+const TOPBAR = 56;
+/** Small buffer for sticky chrome / safe-area so a full page still fits. */
+const FIT_BUFFER = 12;
 
 function useNarrow() {
   const q = '(max-width: 760px)';
@@ -22,14 +39,28 @@ function useNarrow() {
   return narrow;
 }
 
-function useViewportHeight() {
-  const [h, setH] = useState(window.innerHeight);
+/** Prefer visualViewport (iOS Safari dynamic toolbars) then innerHeight. */
+function useViewport() {
+  const read = () => {
+    const vv = window.visualViewport;
+    return {
+      w: Math.round(vv?.width ?? window.innerWidth),
+      h: Math.round(vv?.height ?? window.innerHeight),
+    };
+  };
+  const [vp, setVp] = useState(read);
   useEffect(() => {
-    const on = () => setH(window.innerHeight);
+    const on = () => setVp(read());
     window.addEventListener('resize', on);
-    return () => window.removeEventListener('resize', on);
+    window.visualViewport?.addEventListener('resize', on);
+    window.visualViewport?.addEventListener('scroll', on);
+    return () => {
+      window.removeEventListener('resize', on);
+      window.visualViewport?.removeEventListener('resize', on);
+      window.visualViewport?.removeEventListener('scroll', on);
+    };
   }, []);
-  return h;
+  return vp;
 }
 
 interface Props {
@@ -71,7 +102,7 @@ export function BinderSpread({
   const { cols, rows } = DIMS[layout];
   const perPage = cols * rows;
   const narrow = useNarrow();
-  const vh = useViewportHeight();
+  const { w: vw, h: vh } = useViewport();
   const two = !narrow;
   const pageList = useMemo(() => {
     const out: Slot[][] = [];
@@ -156,22 +187,67 @@ export function BinderSpread({
   const touch = useRef<{ x: number; y: number } | null>(null);
 
   const pages = pagesOf(clamped);
+  const showingCover = two && pages[0] === -1;
   const label = (v: number) => {
     const ps = pagesOf(v).filter((p) => p >= 0 && p < pageCount).map((p) => p + 1);
     return ps.length > 1 ? `Pages ${ps[0]}–${ps[1]}` : `Page ${ps[0] ?? firstPageOf(v) + 1}`;
   };
 
-  // Size the binder so a full spread fits on screen without scrolling.
-  // Fit one spread (plus the pager) in the window; the toolbar scrolls away above it.
-  const pocketH = Math.max(110, (vh - (narrow ? 150 : 170)) / rows - 8);
-  const pocketW = (pocketH * 63) / 88;
-  const pageW = cols * pocketW + (cols - 1) * 8 + 24;
-  const maxWidth = narrow ? undefined : Math.max(560, 2 * pageW + 26 + 36);
+  // Size pockets from both viewport width and height so a full page fits when possible.
+  // Binder leather stays full-bleed; the grid is capped to the largest 63:88 pockets that fit.
+  // Toolbar above may scroll away; sticky topbar + pager stay in the height budget.
+  const gap = narrow ? GAP_NARROW : GAP_DESKTOP;
+  const pagePad = narrow ? PAGE_PAD_NARROW : PAGE_PAD_DESKTOP;
+  const wrapPad = narrow ? WRAP_PAD_NARROW : WRAP_PAD_DESKTOP;
+  // .main horizontal padding (see styles.css)
+  const mainPadX = 12;
+  const availW = Math.max(280, vw - mainPadX * 2 - wrapPad * 2);
+  const availH = Math.max(
+    200,
+    vh - TOPBAR - wrapPad * 2 - pagePad * 2 - PAGE_FOOT - PAGER - FIT_BUFFER,
+  );
+  const pocketWFromH = ((availH - (rows - 1) * gap) / rows) * CARD_AR;
 
+  // Compact inside-cover column — keeps set info visible without stealing half the spread.
+  const coverW = showingCover
+    ? Math.round(Math.min(168, Math.max(108, Math.min(availW * 0.16, pocketWFromH * 0.95))))
+    : 0;
+
+  let pageInnerW: number;
+  if (!two) {
+    pageInnerW = availW - pagePad * 2;
+  } else if (showingCover) {
+    pageInnerW = availW - SPINE - coverW - pagePad * 2;
+  } else {
+    pageInnerW = (availW - SPINE) / 2 - pagePad * 2;
+  }
+  const pocketWFromW = (pageInnerW - (cols - 1) * gap) / cols;
+  const pocketW = Math.max(narrow ? 64 : 72, Math.min(pocketWFromW, pocketWFromH));
+  const gridW = cols * pocketW + (cols - 1) * gap;
+
+  const wrapStyle: CSSProperties = {
+    width: '100%',
+    maxWidth: '100%',
+    margin: '0 auto',
+    ['--pocket-gap' as string]: `${gap}px`,
+    ['--page-pad' as string]: `${pagePad}px`,
+    ['--pocket-w' as string]: `${pocketW}px`,
+  };
+  const spreadClass = [
+    'spread',
+    two ? '' : 'single',
+    showingCover ? 'with-cover' : '',
+    dir === 'r' ? 'page-turn-r' : dir === 'l' ? 'page-turn-l' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const spreadStyle: CSSProperties | undefined = showingCover
+    ? { gridTemplateColumns: `${coverW}px ${SPINE}px minmax(0, 1fr)` }
+    : undefined;
   return (
     <div
       className="binder-wrap"
-      style={{ maxWidth, margin: '0 auto' }}
+      style={wrapStyle}
       onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
       onTouchEnd={(e) => {
         if (!touch.current) return;
@@ -181,9 +257,17 @@ export function BinderSpread({
         touch.current = null;
       }}
     >
-      <div key={`${clamped}-${layout}`} className={`spread ${two ? '' : 'single'} ${dir === 'r' ? 'page-turn-r' : dir === 'l' ? 'page-turn-l' : ''}`}>
+      <div key={`${clamped}-${layout}`} className={spreadClass} style={spreadStyle}>
         {pages.map((p, i) => {
           const side = two && i === 0 ? 'page-left' : 'page-right';
+          // Pack the grid toward the spine when the page is wider than the height-limited cards.
+          const gridMargin = !two ? 'auto' : side === 'page-left' ? 'auto 0' : '0 auto';
+          const gridStyle: CSSProperties = {
+            gridTemplateColumns: `repeat(${cols}, minmax(0, ${pocketW}px))`,
+            width: gridW,
+            maxWidth: '100%',
+            marginInline: gridMargin,
+          };
           let page: ReactNode;
           if (p === -1) {
             page = (
@@ -196,7 +280,7 @@ export function BinderSpread({
             const blank = p >= pageCount;
             page = (
               <div key={p} className={`page ${side} ${blank ? 'blank' : ''}`}>
-                <div className="page-grid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>
+                <div className="page-grid" style={gridStyle}>
                   {items.map((s) => (
                     <div
                       key={s.key}

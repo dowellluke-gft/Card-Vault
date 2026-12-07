@@ -56,7 +56,7 @@ img { display: block; }
 .nav a:hover, .nav button:hover { background: rgba(255,255,255,.1); color: #fff; }
 .nav a.active { background: rgba(255,255,255,.16); color: #fff; }
 
-.main { max-width: 1440px; margin: 0 auto; padding: 20px; }
+.main { max-width: none; margin: 0 auto; padding: 12px 16px; }
 @media (max-width: 640px) {
   .main { padding: 12px; }
   .topbar {
@@ -147,29 +147,38 @@ h2 { font-size: 18px; }
 .toolbar .select { max-width: 190px; }
 
 /* ---------- Binder spread ---------- */
-.binder-wrap { background: var(--binder); border-radius: 18px; padding: 18px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.04), 0 10px 30px rgba(10,15,30,.25); position: relative; }
+.binder-wrap {
+  --pocket-gap: 4px;
+  --page-pad: 6px;
+  background: var(--binder); border-radius: 14px; padding: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.04), 0 10px 30px rgba(10,15,30,.25); position: relative;
+}
 .binder-wrap::before { /* subtle leather grain */
-  content: ''; position: absolute; inset: 0; border-radius: 18px; pointer-events: none;
+  content: ''; position: absolute; inset: 0; border-radius: 14px; pointer-events: none;
   background: radial-gradient(circle at 20% 10%, rgba(255,255,255,.05), transparent 40%), radial-gradient(circle at 80% 90%, rgba(255,255,255,.04), transparent 40%);
 }
-.spread { display: grid; grid-template-columns: 1fr 26px 1fr; align-items: stretch; position: relative; }
+.spread { display: grid; grid-template-columns: 1fr 18px 1fr; align-items: stretch; position: relative; justify-content: center; }
 .spread.single { grid-template-columns: 1fr; }
-.spine { background: linear-gradient(90deg, rgba(0,0,0,.35), rgba(255,255,255,.06) 50%, rgba(0,0,0,.35)); border-radius: 4px; margin: 6px 0; position: relative; }
-.spine::before, .spine::after { content: ''; position: absolute; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #c9ccd4, #6d7383); box-shadow: 0 1px 2px rgba(0,0,0,.5); }
+.spread.with-cover { /* cover width set inline from BinderSpread */ }
+.spine { background: linear-gradient(90deg, rgba(0,0,0,.35), rgba(255,255,255,.06) 50%, rgba(0,0,0,.35)); border-radius: 4px; margin: 4px 0; position: relative; }
+.spine::before, .spine::after { content: ''; position: absolute; left: 50%; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #c9ccd4, #6d7383); box-shadow: 0 1px 2px rgba(0,0,0,.5); }
 .spine::before { top: 18%; }
 .spine::after { bottom: 18%; }
 .page {
   background: linear-gradient(180deg, #eef0f3, var(--page));
-  border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  border-radius: 8px; padding: var(--page-pad); display: flex; flex-direction: column; gap: 4px;
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.25);
+  min-width: 0;
 }
 .page-left { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
 .page-right { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
-.page-grid { display: grid; gap: 8px; flex: 1; align-content: start; }
+.page-grid { display: grid; gap: var(--pocket-gap); flex: 1; align-content: start; justify-content: center; min-width: 0; }
+.page-grid > * { min-width: 0; width: 100%; }
+.page-grid .pocket { width: 100%; }
 .page-num { font-size: 11.5px; color: #7d8494; text-align: center; font-weight: 600; letter-spacing: .3px; }
 .page.blank .page-grid { opacity: .6; }
 
-.pager { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 14px; color: #d4d9e4; flex-wrap: wrap; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; color: #d4d9e4; flex-wrap: wrap; }
 .pager .btn { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.14); color: #fff; }
 .pager .btn:hover { background: rgba(255,255,255,.16); }
 .pager .btn:disabled { opacity: .35; }
@@ -237,8 +246,18 @@ h2 { font-size: 18px; }
 .pocket.multi .tag-row { pointer-events: none; }
 .pocket.multi .copy-chips, .pocket.multi .info-btn { pointer-events: auto; }
 @media (max-width: 760px) {
-  .copy-chip { min-width: 16px; height: 16px; font-size: 9px; padding: 0 4px; }
+  .copy-chip { min-width: 16px; height: 16px; font-size: 9px; padding: 0 4px; position: relative; }
   .copy-chips { gap: 2px; max-width: calc(100% - 36px); }
+  /* Expand hit area to ~44px without growing the visible chip */
+  .copy-chip::before {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: 44px; height: 44px; transform: translate(-50%, -50%);
+  }
+  .info-btn { position: relative; }
+  .info-btn::before {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: 44px; height: 44px; transform: translate(-50%, -50%);
+  }
 }
 .top-tags { position: absolute; left: 6px; right: 6px; top: 6px; display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; z-index: 4; }
 .badge-need { background: var(--bad); color: #fff; font-size: clamp(9px, .8vw, 11px); font-weight: 750; padding: 2px 6px; border-radius: 5px; pointer-events: none; }
@@ -254,9 +273,8 @@ h2 { font-size: 18px; }
 
 /* layouts collapse to fewer columns on small screens */
 @media (max-width: 760px) {
-  .binder-wrap { padding: 10px; border-radius: 14px; }
-  .page { padding: 8px; }
-  .page-grid { gap: 6px; }
+  .binder-wrap { padding: 6px; border-radius: 12px; }
+  .page { padding: var(--page-pad); }
 }
 
 /* ---------- Panels / modals ---------- */
@@ -434,13 +452,14 @@ h2 { font-size: 18px; }
     linear-gradient(160deg, #2a3450, #1c2336);
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.05), inset -10px 0 18px rgba(0,0,0,.35);
   display: flex; align-items: center; justify-content: center;
+  width: auto; max-width: 100%;
 }
-.cover-inner { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 20px; color: #c9d1e3; }
-.cover-inner .set-logo { height: 90px; width: 220px; max-width: 100%; }
-.cover-inner .set-logo img { max-height: 90px; filter: drop-shadow(0 3px 8px rgba(0,0,0,.4)); }
-.cover-inner .set-logo .fallback { color: #e6ebf5; font-size: 18px; }
-.cover-title { font-weight: 750; font-size: 18px; color: #eef2fa; }
-.cover-sub { font-size: 12.5px; color: #9aa6c0; }
+.cover-inner { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 10px 8px; color: #c9d1e3; max-width: 100%; }
+.cover-inner .set-logo { height: 56px; width: 140px; max-width: 100%; }
+.cover-inner .set-logo img { max-height: 56px; filter: drop-shadow(0 3px 8px rgba(0,0,0,.4)); }
+.cover-inner .set-logo .fallback { color: #e6ebf5; font-size: 14px; }
+.cover-title { font-weight: 750; font-size: clamp(12px, 1.6vw, 15px); color: #eef2fa; line-height: 1.25; }
+.cover-sub { font-size: clamp(10px, 1.2vw, 12px); color: #9aa6c0; line-height: 1.3; }
 
 /* cards you typed in yourself have no picture: show them as a plain gold-edged card when owned */
 .pocket.custom.owned .art { background: linear-gradient(150deg, #f6e7b8, #d9b86a 55%, #f3dea0); }
@@ -469,7 +488,7 @@ h2 { font-size: 18px; }
 .group-name { flex: 1; font-weight: 600; font-size: 14px; }
 
 /* ---------- Mark a whole page ---------- */
-.page-foot { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 24px; }
+.page-foot { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 24px; flex-wrap: wrap; }
 .page-toggle {
   border: 1px solid #c9ced8; background: #f6f7f9; color: #4d5566; font-size: 11.5px; font-weight: 650;
   padding: 3px 10px; border-radius: 99px; cursor: pointer;
@@ -777,8 +796,9 @@ h2 { font-size: 18px; }
 .lib-head .cv-search { flex: 1 1 280px; max-width: 560px; }
 .toolbar .cv-search { flex: 1 1 260px; max-width: 480px; }
 
-/* Search jump highlight — wrapper only, keeps Pocket.tsx untouched for parallel binder work */
-.pocket-hit .pocket {
+/* Search jump highlight — beat missing-ring specificity when both apply */
+.pocket-hit .pocket,
+.binder-hl-missing .pocket-hit .pocket {
   box-shadow: 0 0 0 3px #e8a23a, 0 0 0 6px rgba(232, 162, 58, .35);
   border-radius: 8px;
   animation: cv-search-pulse 1.2s ease-in-out 2;
@@ -802,3 +822,42 @@ h2 { font-size: 18px; }
   }
   .topbar { flex-wrap: wrap; }
 }
+
+/* ---------- Missing highlight (binder findability; keep separate from pocket layout rules) ---------- */
+/* Soft translucent red rings so missing slots/chips stand out without relying on color alone. */
+.binder-hl-missing {
+  --hl-missing-ring: rgba(200, 56, 47, 0.52);
+  --hl-missing-ring-soft: rgba(200, 56, 47, 0.28);
+}
+/* Slot ring when no copy is owned (All copies) or the single copy is missing. */
+.binder-hl-missing .pocket.missing {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.07),
+    inset 0 2px 4px rgba(0, 0, 0, 0.08),
+    inset 0 0 0 2px var(--hl-missing-ring),
+    0 0 0 1.5px var(--hl-missing-ring-soft);
+}
+/* Keep placeholder text readable over the faded art. */
+.binder-hl-missing .pocket.missing .placeholder {
+  color: #2f3646;
+}
+.binder-hl-missing .pocket.missing .placeholder .num {
+  color: #1b2233;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+.binder-hl-missing .pocket.missing .placeholder .nm {
+  color: #1b2233;
+  font-weight: 700;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+.binder-hl-missing .pocket.missing .placeholder .vr {
+  color: #4d5566;
+}
+/* Each missing copy chip in All copies (owned chips stay green / clean). */
+.binder-hl-missing .copy-chip:not(.on) {
+  box-shadow:
+    0 0 0 1.5px rgba(255, 255, 255, 0.9),
+    0 0 0 3px var(--hl-missing-ring);
+}
+/* Single-copy mode has no chips; the slot ring above is the cue.
+   Keep the same soft weight on phones — thicker rings crowd the small grid. */

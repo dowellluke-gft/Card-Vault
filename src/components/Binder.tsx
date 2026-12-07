@@ -68,6 +68,7 @@ export function Binder({ setId }: { setId: string }) {
   const [show, setShow] = useSessionState<Show>(`cv:show:${setId}`, 'all');
   const [sort, setSort] = useSessionState<Sort>(`cv:sort:${setId}`, 'set');
   const [tab, setTab] = useSessionState<'cards' | 'sealed'>(`cv:tab:${setId}`, 'cards');
+  const [highlightMissing, setHighlightMissing] = useSessionState<boolean>(`cv:hl-missing:${setId}`, true);
   const sealed = useSealed(setId);
   const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('');
@@ -305,7 +306,19 @@ export function Binder({ setId }: { setId: string }) {
                 : 'Tap a card to mark it owned / missing'}{' '}
               · ⓘ for details
             </span>
-            <label className="row small" style={{ gap: 5, marginLeft: 'auto' }} title="Show an “Are you sure?” before cards are added or removed">
+            <label
+              className="row small"
+              style={{ gap: 5, marginLeft: 'auto' }}
+              title="Draw a soft red ring around missing pockets and copy chips"
+            >
+              <input
+                type="checkbox"
+                checked={highlightMissing}
+                onChange={(e) => setHighlightMissing(e.target.checked)}
+              />
+              Highlight missing
+            </label>
+            <label className="row small" style={{ gap: 5 }} title="Show an “Are you sure?” before cards are added or removed">
               <input type="checkbox" checked={askFirst} onChange={(e) => setConfirmChanges(e.target.checked)} />
               Ask before adding/removing
             </label>
@@ -317,68 +330,70 @@ export function Binder({ setId }: { setId: string }) {
           </div>
 
           {filtered.length ? (
-            <BinderSpread
-              slots={filtered}
-              layout={layout}
-              breakBefore={breaks}
-              resetKey={`${q}|${rarity}|${variant}|${show}|${sort}|${view}|${order}`}
-              cover={
-                <div className="cover-inner">
-                  {summary.logo && <SetLogo src={summary.logo} name={summary.name} />}
-                  <div className="cover-title">{summary.name}</div>
-                  <div className="cover-sub">{currentCopyName}</div>
-                  <div className="cover-sub">{order === 'section' ? 'Main set → reverse holos → patterns → promos' : 'Card by card, promos at the back'}</div>
-                </div>
-              }
-              pageAction={(pageSlots) => {
-                const copyIds = view === ALL ? sc.copies.map((c) => c.id) : [view];
-                const allOwned = pageSlots.every((s) => copyIds.every((cid) => sc.owned[cid]?.[s.key]));
-                return (
-                  <button
-                    className={`page-toggle ${allOwned ? 'on' : ''}`}
-                    aria-pressed={allOwned}
-                    title={
-                      allOwned
-                        ? `Clear every card on this page${view === ALL ? ' in all copies' : ''}`
-                        : `Mark every card on this page as owned${view === ALL ? ' in all copies' : ''}`
-                    }
-                    onClick={async () => {
-                      const where = view === ALL ? 'every copy' : sc.copies.find((c) => c.id === view)?.name ?? 'this copy';
-                      const ok = await confirmChange(
+            <div className={highlightMissing ? 'binder-hl-missing' : undefined}>
+              <BinderSpread
+                slots={filtered}
+                layout={layout}
+                breakBefore={breaks}
+                resetKey={`${q}|${rarity}|${variant}|${show}|${sort}|${view}|${order}`}
+                cover={
+                  <div className="cover-inner">
+                    {summary.logo && <SetLogo src={summary.logo} name={summary.name} />}
+                    <div className="cover-title">{summary.name}</div>
+                    <div className="cover-sub">{currentCopyName}</div>
+                    <div className="cover-sub">{order === 'section' ? 'Main set → reverse holos → patterns → promos' : 'Card by card, promos at the back'}</div>
+                  </div>
+                }
+                pageAction={(pageSlots) => {
+                  const copyIds = view === ALL ? sc.copies.map((c) => c.id) : [view];
+                  const allOwned = pageSlots.every((s) => copyIds.every((cid) => sc.owned[cid]?.[s.key]));
+                  return (
+                    <button
+                      className={`page-toggle ${allOwned ? 'on' : ''}`}
+                      aria-pressed={allOwned}
+                      title={
                         allOwned
-                          ? { title: 'Clear this page?', message: `Remove all ${pageSlots.length} cards on this page from ${where}?`, confirmLabel: 'Clear page', danger: true }
-                          : { title: 'Mark this page?', message: `Add all ${pageSlots.length} cards on this page to ${where}? New cards are marked Near Mint.`, confirmLabel: 'Mark page' },
-                      );
-                      if (ok) {
-                        const metaByKey = Object.fromEntries(pageSlots.map((s) => [s.key, slotMeta(s)]));
-                        setOwnedMany(setId, copyIds, pageSlots.map((s) => s.key), !allOwned, metaByKey);
+                          ? `Clear every card on this page${view === ALL ? ' in all copies' : ''}`
+                          : `Mark every card on this page as owned${view === ALL ? ' in all copies' : ''}`
                       }
-                    }}
-                  >
-                    {allOwned ? '✓ Page complete' : 'Mark page'}
-                  </button>
-                );
-              }}
-              renderPocket={(s) => (
-                <Pocket
-                  slot={s}
-                  extras={sc.extras[s.key] ?? 0}
-                  mode={
-                    view === ALL
-                      ? {
-                          kind: 'all',
-                          have: ownedCountFor(sc, s.key),
-                          total: sc.copies.length,
-                          copies: sc.copies.map((c) => ({ id: c.id, name: c.name, owned: !!sc.owned[c.id]?.[s.key] })),
+                      onClick={async () => {
+                        const where = view === ALL ? 'every copy' : sc.copies.find((c) => c.id === view)?.name ?? 'this copy';
+                        const ok = await confirmChange(
+                          allOwned
+                            ? { title: 'Clear this page?', message: `Remove all ${pageSlots.length} cards on this page from ${where}?`, confirmLabel: 'Clear page', danger: true }
+                            : { title: 'Mark this page?', message: `Add all ${pageSlots.length} cards on this page to ${where}? New cards are marked Near Mint.`, confirmLabel: 'Mark page' },
+                        );
+                        if (ok) {
+                          const metaByKey = Object.fromEntries(pageSlots.map((s) => [s.key, slotMeta(s)]));
+                          setOwnedMany(setId, copyIds, pageSlots.map((s) => s.key), !allOwned, metaByKey);
                         }
-                      : { kind: 'single', owned: !!sc.owned[view]?.[s.key], condition: sc.owned[view]?.[s.key]?.c }
-                  }
-                  onClick={onClick}
-                  onInfo={onInfo}
-                  onToggleCopy={view === ALL ? onToggleCopy : undefined}
-                />
-              )}
-            />
+                      }}
+                    >
+                      {allOwned ? '✓ Page complete' : 'Mark page'}
+                    </button>
+                  );
+                }}
+                renderPocket={(s) => (
+                  <Pocket
+                    slot={s}
+                    extras={sc.extras[s.key] ?? 0}
+                    mode={
+                      view === ALL
+                        ? {
+                            kind: 'all',
+                            have: ownedCountFor(sc, s.key),
+                            total: sc.copies.length,
+                            copies: sc.copies.map((c) => ({ id: c.id, name: c.name, owned: !!sc.owned[c.id]?.[s.key] })),
+                          }
+                        : { kind: 'single', owned: !!sc.owned[view]?.[s.key], condition: sc.owned[view]?.[s.key]?.c }
+                    }
+                    onClick={onClick}
+                    onInfo={onInfo}
+                    onToggleCopy={view === ALL ? onToggleCopy : undefined}
+                  />
+                )}
+              />
+            </div>
           ) : (
             <div className="binder-wrap">
               <div className="empty-state">

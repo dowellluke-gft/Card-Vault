@@ -65,6 +65,28 @@ img { display: block; }
   }
   .brand span { display: none; }
 }
+/* Binder on phones: edge-to-edge leather; keep chrome padded so controls stay tappable. */
+@media (max-width: 760px) {
+  .main.binder-main {
+    padding-left: 0;
+    padding-right: 0;
+    padding-top: 8px;
+    padding-bottom: 12px;
+  }
+  .main.binder-main .binder-head,
+  .main.binder-main .summary,
+  .main.binder-main .view-tabs,
+  .main.binder-main .toolbar,
+  .main.binder-main .error-box,
+  .main.binder-main .loading {
+    margin-left: 10px;
+    margin-right: 10px;
+  }
+  .main.binder-main .binder-chrome-note {
+    margin-left: 10px;
+    margin-right: 10px;
+  }
+}
 
 /* ---------- Generic controls ---------- */
 .btn {
@@ -145,6 +167,13 @@ h2 { font-size: 18px; }
 .binder-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 10px; margin: 12px 0; }
 .toolbar .select { max-width: 190px; }
+@media (max-width: 760px) {
+  .binder-head { gap: 8px; margin-bottom: 8px; }
+  .binder-head .set-logo { height: 36px; width: 88px; }
+  .toolbar { gap: 8px; padding: 8px; margin: 8px 0; }
+  .summary { margin-bottom: 8px; }
+  .view-tabs { margin-bottom: 4px; }
+}
 
 /* ---------- Binder spread ---------- */
 .binder-wrap {
@@ -278,10 +307,12 @@ h2 { font-size: 18px; }
 .owned-check { position: absolute; z-index: 4; right: 6px; top: 6px; }
 .pocket .cond { background: rgba(20,25,40,.78); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; pointer-events: none; }
 
-/* layouts collapse to fewer columns on small screens */
+/* Phone binder: minimal leather frame so pockets claim the width. */
 @media (max-width: 760px) {
-  .binder-wrap { padding: 6px; border-radius: 12px; }
-  .page { padding: var(--page-pad); }
+  .binder-wrap { padding: 2px; border-radius: 0; }
+  .page { padding: var(--page-pad); border-radius: 6px; }
+  .pager { margin-top: 6px; gap: 6px; }
+  .page-foot { gap: 6px; min-height: 20px; }
 }
 
 /* ---------- Panels / modals ---------- */
@@ -840,6 +871,39 @@ h2 { font-size: 18px; }
   }
   .topbar { flex-wrap: wrap; }
 }
+/* Short phone landscape: same edge-to-edge binder as portrait narrow. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .main.binder-main {
+    padding-left: 0;
+    padding-right: 0;
+    padding-top: 4px;
+    padding-bottom: 8px;
+  }
+  .main.binder-main .binder-head,
+  .main.binder-main .summary,
+  .main.binder-main .view-tabs,
+  .main.binder-main .toolbar,
+  .main.binder-main .error-box,
+  .main.binder-main .loading,
+  .main.binder-main .binder-chrome-note {
+    margin-left: 8px;
+    margin-right: 8px;
+  }
+  .binder-wrap { padding: 2px; border-radius: 0; }
+  .binder-head { margin-bottom: 4px; }
+  .toolbar { margin: 4px 0; padding: 6px; }
+  .summary { margin-bottom: 4px; padding: 8px 10px; }
+  .topbar {
+    padding-top: calc(4px + env(safe-area-inset-top, 0px));
+    padding-bottom: 4px;
+    gap: 6px;
+  }
+  .cv-search-topbar {
+    flex: 1 1 140px; max-width: 220px; margin: 0;
+    order: 0;
+  }
+  .cv-search-topbar .input { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
+}
 
 /* ---------- Missing highlight (binder findability; keep separate from pocket layout rules) ---------- */
 /* Soft translucent red rings so missing slots/chips stand out without relying on color alone. */
@@ -879,3 +943,13 @@ h2 { font-size: 18px; }
 }
 /* Single-copy mode has no chips; the slot ring above is the cue.
    Keep the same soft weight on phones — thicker rings crowd the small grid. */
+@media (max-width: 760px) {
+  /* Slightly tighter outer glow so 2px page pad doesn't clip the soft ring. */
+  .binder-hl-missing .pocket.missing {
+    box-shadow:
+      inset 0 0 0 1px rgba(0, 0, 0, 0.07),
+      inset 0 2px 4px rgba(0, 0, 0, 0.08),
+      inset 0 0 0 2px var(--hl-missing-ring),
+      0 0 0 1px var(--hl-missing-ring-soft);
+  }
+}

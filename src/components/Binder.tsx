@@ -350,7 +350,7 @@ export function Binder({ setId }: { setId: string }) {
             </div>
           </div>
 
-          <div className="row small muted" style={{ margin: '0 2px 10px' }}>
+          <div className="row small muted binder-chrome-note" style={{ margin: '0 2px 10px' }}>
             <span>
               {currentCopyName} · showing {filtered.length} of {all.length} slots ·{' '}
               {view === ALL

@@ -25,7 +25,9 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
   let state: 'owned' | 'partial' | 'missing';
   if (mode.kind === 'single') state = mode.owned ? 'owned' : 'missing';
   else state = mode.have >= mode.total ? 'owned' : mode.have > 0 ? 'partial' : 'missing';
-  const showPlaceholder = state !== 'owned' || imgFailed || !slot.image;
+  const hasArt = Boolean(slot.image && !imgFailed);
+  // Missing-with-art: show the card image itself (not the text overlay that used to sit on ultra-faded art).
+  const showPlaceholder = state === 'partial' || !hasArt;
   const title = `#${slot.localId} ${slot.name}${slot.subset ? ` (${slot.subset})` : ''} — ${slot.variantLabel}${slot.price != null ? ` — ${money(slot.price)}` : ''}`;
   const allLabel =
     mode.kind === 'all'

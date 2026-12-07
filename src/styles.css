@@ -440,6 +440,17 @@ h2 { font-size: 18px; }
 .total-box b { font-size: 20px; }
 .thumb { width: 34px; height: 47px; object-fit: cover; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
 .shop-table tfoot td { border-top: 2px solid var(--line); border-bottom: 0; padding-top: 10px; }
+.shop-table .th-sort {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: 0; padding: 0; border: 0; background: transparent;
+  color: inherit; font: inherit; font-weight: 650; cursor: pointer;
+  text-align: inherit; max-width: 100%;
+}
+.shop-table .th-sort:hover { color: var(--ink); }
+.shop-table .th-sort:focus-visible { outline: 2px solid #89a7e0; outline-offset: 2px; border-radius: 4px; }
+.shop-table .th-sort-ind { font-size: 11px; opacity: .35; line-height: 1; }
+.shop-table .th-sort-ind.on { opacity: 1; color: var(--brand-2); }
+.shop-table th.num .th-sort { justify-content: flex-end; width: 100%; }
 .print-only { display: none; }
 @media print {
   .topbar, .footer, .no-print, .nav, .install-hint, .update-bar { display: none !important; }

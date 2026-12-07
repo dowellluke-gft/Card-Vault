@@ -4,6 +4,7 @@
  * Within a dimension values OR; across dimensions AND.
  */
 import type { Slot } from '../data/types';
+import { numberSortParts } from '../data/buildSlots';
 import { MAIN_GROUP, groupLabel, groupOf } from '../store/binderSlots';
 
 /** Broad printing types (not binder groups). */
@@ -344,4 +345,183 @@ export function matchesDateRange(at: number, fromDate: string, toDate: string): 
   const fromMs = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : 0;
   const toMs = toDate ? new Date(`${toDate}T23:59:59.999`).getTime() : Infinity;
   return at >= fromMs && at <= toMs;
+}
+
+/* ---------- Shopping list column sort ---------- */
+
+/** Default / binder set order (no column active). */
+export const SHOPPING_SORT_DEFAULT = 'set';
+
+/** Sortable table columns (Running total reuses `line`; Actions is not sortable). */
+export type ShoppingSortColumn = 'card' | 'set' | 'variant' | 'qty' | 'price' | 'line';
+
+export type ShoppingSortDir = 'asc' | 'desc';
+
+export type ShoppingSortKey =
+  | typeof SHOPPING_SORT_DEFAULT
+  | `${ShoppingSortColumn}-asc`
+  | `${ShoppingSortColumn}-desc`
+  /** Legacy session values — still sorted; headers treat them as inactive / mapped. */
+  | 'expensive'
+  | 'cheap'
+  | 'rarity'
+  | 'name'
+  | 'number'
+  | 'qty';
+
+export interface ShoppingSortState {
+  column: ShoppingSortColumn | 'default' | 'rarity' | 'name';
+  dir: ShoppingSortDir;
+  /** Canonical key written back to session filters. */
+  key: string;
+}
+
+/** Dropdown + header-synced options (excludes Actions; Running total = line total). */
+export const SHOPPING_SORT_OPTIONS: { value: string; label: string }[] = [
+  { value: SHOPPING_SORT_DEFAULT, label: 'Set order' },
+  { value: 'card-asc', label: 'Card number (low–high)' },
+  { value: 'card-desc', label: 'Card number (high–low)' },
+  { value: 'set-asc', label: 'Set name (A–Z)' },
+  { value: 'set-desc', label: 'Set name (Z–A)' },
+  { value: 'variant-asc', label: 'Variant (A–Z)' },
+  { value: 'variant-desc', label: 'Variant (Z–A)' },
+  { value: 'qty-asc', label: 'Qty needed (low–high)' },
+  { value: 'qty-desc', label: 'Qty needed (high–low)' },
+  { value: 'price-asc', label: 'Price (low–high)' },
+  { value: 'price-desc', label: 'Price (high–low)' },
+  { value: 'line-asc', label: 'Line total (low–high)' },
+  { value: 'line-desc', label: 'Line total (high–low)' },
+];
+
+const COLUMN_KEYS = new Set<ShoppingSortColumn>(['card', 'set', 'variant', 'qty', 'price', 'line']);
+
+export function parseShoppingSortKey(sort: string): ShoppingSortState {
+  if (sort === 'expensive') return { column: 'price', dir: 'desc', key: 'price-desc' };
+  if (sort === 'cheap') return { column: 'price', dir: 'asc', key: 'price-asc' };
+  if (sort === 'number') return { column: 'card', dir: 'asc', key: 'card-asc' };
+  if (sort === 'qty') return { column: 'qty', dir: 'desc', key: 'qty-desc' };
+  if (sort === 'name') return { column: 'name', dir: 'asc', key: 'name' };
+  if (sort === 'rarity') return { column: 'rarity', dir: 'desc', key: 'rarity' };
+  if (!sort || sort === SHOPPING_SORT_DEFAULT) {
+    return { column: 'default', dir: 'asc', key: SHOPPING_SORT_DEFAULT };
+  }
+  const m = /^(card|set|variant|qty|price|line)-(asc|desc)$/.exec(sort);
+  if (m) {
+    return { column: m[1] as ShoppingSortColumn, dir: m[2] as ShoppingSortDir, key: sort };
+  }
+  return { column: 'default', dir: 'asc', key: SHOPPING_SORT_DEFAULT };
+}
+
+/** Normalize legacy session values onto canonical keys used by the dropdown. */
+export function normalizeShoppingSort(sort: string): string {
+  return parseShoppingSortKey(sort).key;
+}
+
+/**
+ * Header click cycle: inactive → ascending → descending → default (set order).
+ * Running total uses the same key as Line total.
+ */
+export function cycleShoppingSort(current: string, column: ShoppingSortColumn): string {
+  const col = COLUMN_KEYS.has(column) ? column : 'line';
+  const parsed = parseShoppingSortKey(current);
+  if (parsed.column !== col) return `${col}-asc`;
+  if (parsed.dir === 'asc') return `${col}-desc`;
+  return SHOPPING_SORT_DEFAULT;
+}
+
+/** `aria-sort` for a header. Running total mirrors Line total. */
+export function shoppingSortAria(
+  current: string,
+  column: ShoppingSortColumn | 'running',
+): 'ascending' | 'descending' | 'none' {
+  const target: ShoppingSortColumn = column === 'running' ? 'line' : column;
+  const parsed = parseShoppingSortKey(current);
+  if (parsed.column !== target) return 'none';
+  return parsed.dir === 'asc' ? 'ascending' : 'descending';
+}
+
+export function shoppingSortIndicator(current: string, column: ShoppingSortColumn | 'running'): '↑' | '↓' | '' {
+  const aria = shoppingSortAria(current, column);
+  if (aria === 'ascending') return '↑';
+  if (aria === 'descending') return '↓';
+  return '';
+}
+
+/** Minimal line shape needed by shopping comparators. */
+export interface SortableShoppingLine {
+  setName: string;
+  qty: number;
+  slot: Pick<Slot, 'localId' | 'name' | 'variantLabel' | 'rarity' | 'price'>;
+}
+
+export function compareCardNumber(a: SortableShoppingLine, b: SortableShoppingLine): number {
+  const [ga, sa, na] = numberSortParts(a.slot.localId);
+  const [gb, sb, nb] = numberSortParts(b.slot.localId);
+  return ga - gb || (sa < sb ? -1 : sa > sb ? 1 : 0) || na - nb || a.slot.name.localeCompare(b.slot.name);
+}
+
+/**
+ * Nullable numeric compare: missing values always sort last, regardless of direction.
+ * `dir` is +1 for ascending, -1 for descending.
+ */
+export function compareNullableNumber(a: number | null, b: number | null, dir: 1 | -1): number {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return (a - b) * dir;
+}
+
+export function lineTotalValue(line: SortableShoppingLine): number | null {
+  return line.slot.price == null ? null : line.slot.price * line.qty;
+}
+
+export function compareShoppingLines(
+  a: SortableShoppingLine,
+  b: SortableShoppingLine,
+  sort: string,
+): number {
+  const { column, dir } = parseShoppingSortKey(sort);
+  const sign: 1 | -1 = dir === 'asc' ? 1 : -1;
+
+  if (column === 'default') return 0;
+  if (column === 'name') {
+    return a.slot.name.localeCompare(b.slot.name) || compareCardNumber(a, b);
+  }
+  if (column === 'rarity') {
+    return (
+      (rarityRank(b.slot.rarity) - rarityRank(a.slot.rarity)) ||
+      a.slot.rarity.localeCompare(b.slot.rarity) ||
+      compareNullableNumber(a.slot.price, b.slot.price, -1)
+    );
+  }
+  if (column === 'card') {
+    const c = compareCardNumber(a, b);
+    return sign === 1 ? c : -c;
+  }
+  if (column === 'set') {
+    const c = a.setName.localeCompare(b.setName) || compareCardNumber(a, b);
+    return sign === 1 ? c : -c;
+  }
+  if (column === 'variant') {
+    const c = a.slot.variantLabel.localeCompare(b.slot.variantLabel) || compareCardNumber(a, b);
+    return sign === 1 ? c : -c;
+  }
+  if (column === 'qty') {
+    const c = (a.qty - b.qty) * sign;
+    return c || compareCardNumber(a, b);
+  }
+  if (column === 'price') {
+    return compareNullableNumber(a.slot.price, b.slot.price, sign) || compareCardNumber(a, b);
+  }
+  if (column === 'line') {
+    return compareNullableNumber(lineTotalValue(a), lineTotalValue(b), sign) || compareCardNumber(a, b);
+  }
+  return 0;
+}
+
+/** In-place sort; default / set-order key leaves the list order unchanged. */
+export function sortShoppingLines<T extends SortableShoppingLine>(lines: T[], sort: string): T[] {
+  if (parseShoppingSortKey(sort).column === 'default') return lines;
+  lines.sort((a, b) => compareShoppingLines(a, b, sort));
+  return lines;
 }

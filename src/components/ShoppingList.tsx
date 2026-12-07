@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useCatalog } from '../lib/useCatalog';
 import { useCachedSets } from '../lib/useSetData';
 import { href } from '../lib/router';
@@ -20,26 +20,31 @@ import { binderLocation, unknownLocation } from '../store/binderLocation';
 import { isShoppingDismissed } from '../store/purchase';
 import type { Slot } from '../data/types';
 import { ExternalIcon, SearchIcon } from './Icons';
-import { numberSortParts } from '../data/buildSlots';
 import { confirmChange } from '../lib/confirm';
 import { showToast } from '../lib/toast';
 import { useSessionState } from '../lib/sessionState';
 import {
   EMPTY_SHOPPING_FILTERS,
+  SHOPPING_SORT_OPTIONS,
   VARIANT_KINDS,
+  cycleShoppingSort,
   filterCopiesNeeding,
   filterShoppingLines,
   isAllSelected,
   matchesMulti,
-  rarityRank,
+  normalizeShoppingSort,
   removeShoppingChip,
   shoppingActiveChips,
+  shoppingSortAria,
+  shoppingSortIndicator,
   shoppingTotals,
   slotGroupId,
   slotGroupLabel,
   sortRarities,
+  sortShoppingLines,
   variantKind,
   type ShoppingFilterState,
+  type ShoppingSortColumn,
 } from '../lib/listFilters';
 import { ActiveFilterSummary, CollapsibleFilters, MultiSelectDimension } from './MultiFilter';
 
@@ -53,9 +58,50 @@ interface Line {
   isPromoSet?: boolean;
 }
 
-type Sort = 'set' | 'expensive' | 'cheap' | 'rarity' | 'name' | 'number' | 'qty';
-
 const SESSION_KEY = 'cv.shopping.filters';
+
+function SortableTh({
+  column,
+  sort,
+  onSort,
+  children,
+  className,
+  title,
+}: {
+  column: ShoppingSortColumn | 'running';
+  sort: string;
+  onSort: (column: ShoppingSortColumn) => void;
+  children: ReactNode;
+  className?: string;
+  title?: string;
+}) {
+  const target: ShoppingSortColumn = column === 'running' ? 'line' : column;
+  const aria = shoppingSortAria(sort, column);
+  const indicator = shoppingSortIndicator(sort, column);
+  const hint =
+    column === 'running'
+      ? 'Sort by line total (running total is recomputed after sorting)'
+      : title;
+  return (
+    <th className={className} aria-sort={aria} title={hint}>
+      <button
+        type="button"
+        className="th-sort"
+        onClick={() => onSort(target)}
+        aria-label={
+          indicator
+            ? `Sort by ${typeof children === 'string' ? children : target}; currently ${aria}`
+            : `Sort by ${typeof children === 'string' ? children : target}`
+        }
+      >
+        <span>{children}</span>
+        <span className={`th-sort-ind${indicator ? ' on' : ''}`} aria-hidden="true">
+          {indicator || '↕'}
+        </span>
+      </button>
+    </th>
+  );
+}
 
 export function ShoppingList() {
   const { catalog } = useCatalog();
@@ -128,24 +174,29 @@ export function ShoppingList() {
 
   const lines = useMemo(() => {
     const out = filterShoppingLines(all, filters, { rarities, kinds: kindValues, groups: groupValues });
-    const byPrice = (dir: number) => (a: Line, b: Line) => {
-      if (a.slot.price == null || b.slot.price == null) return a.slot.price == null ? (b.slot.price == null ? 0 : 1) : -1;
-      return (a.slot.price - b.slot.price) * dir;
-    };
-    const byNumber = (a: Line, b: Line) => {
-      const [ga, sa, na] = numberSortParts(a.slot.localId);
-      const [gb, sb, nb] = numberSortParts(b.slot.localId);
-      return ga - gb || (sa < sb ? -1 : sa > sb ? 1 : 0) || na - nb;
-    };
-    const sort = filters.sort as Sort;
-    if (sort === 'expensive') out.sort(byPrice(-1));
-    else if (sort === 'cheap') out.sort(byPrice(1));
-    else if (sort === 'rarity') out.sort((a, b) => rarityRank(b.slot.rarity) - rarityRank(a.slot.rarity) || a.slot.rarity.localeCompare(b.slot.rarity) || byPrice(-1)(a, b));
-    else if (sort === 'name') out.sort((a, b) => a.slot.name.localeCompare(b.slot.name) || byNumber(a, b));
-    else if (sort === 'number') out.sort((a, b) => byNumber(a, b) || a.setName.localeCompare(b.setName));
-    else if (sort === 'qty') out.sort((a, b) => b.qty - a.qty || byPrice(-1)(a, b));
-    return out;
+    return sortShoppingLines(out, filters.sort);
   }, [all, filters, rarities, kindValues, groupValues]);
+
+  const sortValue = (() => {
+    const n = normalizeShoppingSort(filters.sort);
+    if (SHOPPING_SORT_OPTIONS.some((o) => o.value === n)) return n;
+    // Legacy rarity/name still sort; show them until the user picks a column sort.
+    if (filters.sort === 'rarity' || filters.sort === 'name') return filters.sort;
+    return n;
+  })();
+
+  const sortOptions =
+    sortValue === 'rarity' || sortValue === 'name'
+      ? [
+          ...SHOPPING_SORT_OPTIONS,
+          ...(sortValue === 'rarity' ? [{ value: 'rarity', label: 'Rarest first' }] : []),
+          ...(sortValue === 'name' ? [{ value: 'name', label: 'Card name (A–Z)' }] : []),
+        ]
+      : SHOPPING_SORT_OPTIONS;
+
+  const onHeaderSort = (column: ShoppingSortColumn) => {
+    patch({ sort: cycleShoppingSort(filters.sort, column) });
+  };
 
   const { totalQty, total, unpriced } = shoppingTotals(lines);
   const notLoaded = started.filter((id) => !cached[id]);
@@ -245,16 +296,17 @@ export function ShoppingList() {
               aria-label="Search the shopping list"
             />
           </div>
-          <label className="row small" style={{ gap: 6 }}>
+          <label className="row small shop-sort-select" style={{ gap: 6 }}>
             Sort
-            <select className="select" value={filters.sort} onChange={(e) => patch({ sort: e.target.value })} aria-label="Sort shopping list">
-              <option value="set">Set order</option>
-              <option value="expensive">Most expensive first</option>
-              <option value="cheap">Cheapest first</option>
-              <option value="rarity">Rarest first</option>
-              <option value="name">Card name (A–Z)</option>
-              <option value="number">Card number</option>
-              <option value="qty">Most copies needed first</option>
+            <select
+              className="select"
+              value={sortValue}
+              onChange={(e) => patch({ sort: e.target.value })}
+              aria-label="Sort shopping list"
+            >
+              {sortOptions.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
             </select>
           </label>
           <div className="total-box filter-total-box">
@@ -326,13 +378,13 @@ export function ShoppingList() {
         <table className="table shop-table">
           <thead>
             <tr>
-              <th>Card</th>
-              <th>Set</th>
-              <th>Variant</th>
-              <th className="num">Qty needed</th>
-              <th className="num">Price</th>
-              <th className="num">Line total</th>
-              <th className="num">Running total</th>
+              <SortableTh column="card" sort={filters.sort} onSort={onHeaderSort}>Card</SortableTh>
+              <SortableTh column="set" sort={filters.sort} onSort={onHeaderSort}>Set</SortableTh>
+              <SortableTh column="variant" sort={filters.sort} onSort={onHeaderSort}>Variant</SortableTh>
+              <SortableTh column="qty" sort={filters.sort} onSort={onHeaderSort} className="num">Qty needed</SortableTh>
+              <SortableTh column="price" sort={filters.sort} onSort={onHeaderSort} className="num" title="Items with no market price always sort last">Price</SortableTh>
+              <SortableTh column="line" sort={filters.sort} onSort={onHeaderSort} className="num">Line total</SortableTh>
+              <SortableTh column="running" sort={filters.sort} onSort={onHeaderSort} className="num">Running total</SortableTh>
               <th className="no-print">Actions</th>
             </tr>
           </thead>

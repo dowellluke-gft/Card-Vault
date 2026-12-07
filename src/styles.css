@@ -440,6 +440,10 @@ h2 { font-size: 18px; }
 .total-box { display: flex; flex-direction: column; align-items: flex-end; }
 .total-box b { font-size: 20px; }
 .thumb { width: 34px; height: 47px; object-fit: cover; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+/* Needed printing stands out from same-number / same-name rows (e.g. #63 Holo vs Reverse). */
+.shop-variant { font-weight: 700; color: var(--ink); }
+.shop-card-sub { margin-top: 1px; line-height: 1.35; }
+.shop-need-copy { margin-top: 2px; color: var(--ink-2); font-weight: 600; }
 .shop-table tfoot td { border-top: 2px solid var(--line); border-bottom: 0; padding-top: 10px; }
 .shop-table .th-sort {
   display: inline-flex; align-items: center; gap: 4px;

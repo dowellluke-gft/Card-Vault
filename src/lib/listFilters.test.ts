@@ -205,6 +205,54 @@ describe('filterCopiesNeeding + shopping line filters', () => {
     expect(filterShoppingLines(lines, { rarities: [], kinds: [], groups: [], q: 'mew', maxPrice: '' }).map((l) => l.slot.name)).toEqual(['Mew']);
     expect(filterShoppingLines(lines, { rarities: [], kinds: [], groups: [], q: '1', maxPrice: '' }).map((l) => l.slot.name)).toEqual(['Pikachu']);
   });
+
+  it('search matches variant labels so same-number printings can be filtered apart', () => {
+    const lines = [
+      {
+        setId: '30th',
+        copies: ['Copy 1'],
+        qty: 1,
+        slot: slot({ key: '30th-63|holo', localId: '63', name: 'Mewtwo', variantKey: 'holo', variantLabel: 'Holo', rarity: 'Rare Holo' }),
+      },
+      {
+        setId: '30th',
+        copies: ['Copy 1'],
+        qty: 1,
+        slot: slot({
+          key: '30th-63|reverse',
+          localId: '63',
+          name: 'Mewtwo',
+          variantKey: 'reverse',
+          variantLabel: 'Reverse Holo',
+          rarity: 'Rare Holo',
+        }),
+      },
+      {
+        setId: '30th',
+        copies: ['Copy 1'],
+        qty: 1,
+        slot: slot({
+          key: 'pc30-237|fixed',
+          localId: '063/128',
+          name: 'Mewtwo',
+          variantKey: 'fixed',
+          variantLabel: "What's Your Favorite?",
+          rarity: 'Variant',
+        }),
+      },
+    ];
+    expect(filterShoppingLines(lines, { rarities: [], kinds: [], groups: [], q: 'reverse', maxPrice: '' }).map((l) => l.slot.variantLabel)).toEqual([
+      'Reverse Holo',
+    ]);
+    expect(filterShoppingLines(lines, { rarities: [], kinds: [], groups: [], q: 'favorite', maxPrice: '' }).map((l) => l.slot.variantLabel)).toEqual([
+      "What's Your Favorite?",
+    ]);
+    expect(filterShoppingLines(lines, { rarities: [], kinds: [], groups: [], q: '63', maxPrice: '' }).map((l) => l.slot.key)).toEqual([
+      '30th-63|holo',
+      '30th-63|reverse',
+      'pc30-237|fixed',
+    ]);
+  });
 });
 
 describe('totals and active chips', () => {

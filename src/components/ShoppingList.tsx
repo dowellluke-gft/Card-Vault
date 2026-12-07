@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useCatalog } from '../lib/useCatalog';
 import { useCachedSets } from '../lib/useSetData';
 import { href } from '../lib/router';
@@ -23,6 +23,24 @@ import { ExternalIcon, SearchIcon } from './Icons';
 import { numberSortParts } from '../data/buildSlots';
 import { confirmChange } from '../lib/confirm';
 import { showToast } from '../lib/toast';
+import { useSessionState } from '../lib/sessionState';
+import {
+  EMPTY_SHOPPING_FILTERS,
+  VARIANT_KINDS,
+  filterCopiesNeeding,
+  filterShoppingLines,
+  matchesMulti,
+  rarityRank,
+  removeShoppingChip,
+  shoppingActiveChips,
+  shoppingTotals,
+  slotGroupId,
+  slotGroupLabel,
+  sortRarities,
+  variantKind,
+  type ShoppingFilterState,
+} from '../lib/listFilters';
+import { ActiveFilterSummary, CollapsibleFilters, MultiSelectDimension } from './MultiFilter';
 
 interface Line {
   setId: string;
@@ -31,99 +49,77 @@ interface Line {
   qty: number;
   copies: string[];
   links: ReturnType<typeof findLinks>;
+  isPromoSet?: boolean;
 }
 
 type Sort = 'set' | 'expensive' | 'cheap' | 'rarity' | 'name' | 'number' | 'qty';
 
-/** Broad printing types, so the list can be filtered without dozens of exact variant names. */
-const VARIANT_KINDS = [
-  ['normal', 'Normal'],
-  ['holo', 'Holo'],
-  ['reverse', 'Reverse holo'],
-  ['pattern', 'Special patterns & foils (Poké Ball, Master Ball, Cosmos…)'],
-  ['first', '1st Edition'],
-  ['promo', 'Promos & stamped'],
-] as const;
-type VariantKind = (typeof VARIANT_KINDS)[number][0];
-
-function variantKind(s: Slot): VariantKind {
-  const parts = s.variantKey.split('.');
-  if (s.promo || s.promoGroup || s.custom) return 'promo';
-  if (parts.some((p) => p.startsWith('1st-edition'))) return 'first';
-  if (parts.length > 1 && !(parts.length === 2 && parts[1] === 'unlimited')) return 'pattern';
-  if (parts[0] === 'reverse') return 'reverse';
-  if (parts[0] === 'holo') return 'holo';
-  return 'normal';
-}
-
-/** Rough rarity ladder (lowest → highest) for "rarest first". Unknown rarities sort by name in the middle. */
-const RARITY_RANK = [
-  'common', 'uncommon', 'rare', 'rare holo', 'holo rare', 'promo', 'double rare', 'rare holo ex', 'rare holo gx', 'rare holo v',
-  'ultra rare', 'illustration rare', 'shiny rare', 'ace spec rare', 'rgb rare', 'shiny ultra rare', 'special illustration rare',
-  'secret rare', 'rare rainbow', 'hyper rare', 'mega hyper rare', 'futuristic rare', 'gold rare',
-];
-const rarityRank = (r: string) => {
-  const i = RARITY_RANK.indexOf(r.toLowerCase());
-  return i < 0 ? 4.5 : i;
-};
+const SESSION_KEY = 'cv.shopping.filters';
 
 export function ShoppingList() {
   const { catalog } = useCatalog();
   const collection = useCollection();
   const started = startedSetIds(collection);
   const cached = useCachedSets(started);
-  const [filter, setFilter] = useState('');
-  const [copyName, setCopyName] = useState('');
-  const [rarity, setRarity] = useState('');
-  const [kind, setKind] = useState<VariantKind | ''>('');
-  const [q, setQ] = useState('');
-  const [sort, setSort] = useState<Sort>('set');
-  const [maxPrice, setMaxPrice] = useState('');
+  const [filters, setFilters] = useSessionState<ShoppingFilterState>(SESSION_KEY, EMPTY_SHOPPING_FILTERS);
 
   const setName = (id: string) => catalog?.sets.find((s) => s.id === id)?.name ?? cached[id]?.name ?? id;
 
-  // Every missing card (before the characteristic filters), so the filter menus only offer what's there.
+  const patch = (partial: Partial<ShoppingFilterState>) => setFilters((f) => ({ ...f, ...partial }));
+
+  // Candidate lines before rarity/kind/group/search/price — set + copy multi-select applied here so menus stay useful.
   const all = useMemo(() => {
     const out: Line[] = [];
     for (const id of started) {
-      if (filter && id !== filter) continue;
+      if (!matchesMulti(filters.sets, id)) continue;
       const d = cached[id];
       if (!d) continue;
       const sc = setCollectionOf(collection, id);
       for (const slot of binderSlots(d, sc)) {
         if (isShoppingDismissed(sc, slot.key)) continue;
-        let need = copiesNeeding(sc, slot);
-        // One copy only: list what that copy still needs.
-        if (copyName) need = need.filter((c) => c.name === copyName);
+        const need = filterCopiesNeeding(copiesNeeding(sc, slot), filters.copies);
         if (!need.length) continue;
-        out.push({ setId: id, setName: d.name, slot, qty: need.length, copies: need.map((c) => c.name), links: findLinks(slot, d.name, d.official) });
+        out.push({
+          setId: id,
+          setName: d.name,
+          slot,
+          qty: need.length,
+          copies: need.map((c) => c.name),
+          links: findLinks(slot, d.name, d.official),
+          isPromoSet: !!d.isPromoSet,
+        });
       }
     }
     return out;
-  }, [started.join(','), cached, collection, filter, copyName]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [started.join(','), cached, collection, filters.sets.join('\0'), filters.copies.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const copyNames = useMemo(() => {
     const names: string[] = [];
     for (const id of started) {
-      if (filter && id !== filter) continue;
+      if (!matchesMulti(filters.sets, id)) continue;
       for (const c of setCollectionOf(collection, id).copies) if (!names.includes(c.name)) names.push(c.name);
     }
     return names;
-  }, [started.join(','), collection, filter]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rarities = useMemo(() => [...new Set(all.map((l) => l.slot.rarity))].sort((a, b) => rarityRank(a) - rarityRank(b) || a.localeCompare(b)), [all]);
-  const kinds = useMemo(() => new Set(all.map((l) => variantKind(l.slot))), [all]);
+  }, [started.join(','), collection, filters.sets.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rarities = useMemo(
+    () => sortRarities([...new Set(all.map((l) => l.slot.rarity))]),
+    [all],
+  );
+  const kindOptions = useMemo(() => {
+    const present = new Set(all.map((l) => variantKind(l.slot)));
+    return VARIANT_KINDS.filter(([k]) => present.has(k)).map(([k, label]) => ({ value: k, label }));
+  }, [all]);
+
+  const groupOptions = useMemo(() => {
+    const ids = new Set(all.map((l) => slotGroupId(l.slot, !!l.isPromoSet)));
+    return [...ids]
+      .map((id) => ({ value: id, label: slotGroupLabel(id) }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [all]);
 
   const lines = useMemo(() => {
-    const needle = q.trim().toLowerCase().replace(/^#/, '');
-    const cap = Number(maxPrice);
-    const out = all.filter((l) => {
-      if (rarity && l.slot.rarity !== rarity) return false;
-      if (kind && variantKind(l.slot) !== kind) return false;
-      if (maxPrice && cap > 0 && (l.slot.price == null || l.slot.price > cap)) return false;
-      if (needle && !l.slot.name.toLowerCase().includes(needle) && l.slot.localId.toLowerCase().replace(/^0+(?=\d)/, '') !== needle.replace(/^0+(?=\d)/, ''))
-        return false;
-      return true;
-    });
+    const out = filterShoppingLines(all, filters);
     const byPrice = (dir: number) => (a: Line, b: Line) => {
       if (a.slot.price == null || b.slot.price == null) return a.slot.price == null ? (b.slot.price == null ? 0 : 1) : -1;
       return (a.slot.price - b.slot.price) * dir;
@@ -133,6 +129,7 @@ export function ShoppingList() {
       const [gb, sb, nb] = numberSortParts(b.slot.localId);
       return ga - gb || (sa < sb ? -1 : sa > sb ? 1 : 0) || na - nb;
     };
+    const sort = filters.sort as Sort;
     if (sort === 'expensive') out.sort(byPrice(-1));
     else if (sort === 'cheap') out.sort(byPrice(1));
     else if (sort === 'rarity') out.sort((a, b) => rarityRank(b.slot.rarity) - rarityRank(a.slot.rarity) || a.slot.rarity.localeCompare(b.slot.rarity) || byPrice(-1)(a, b));
@@ -140,12 +137,12 @@ export function ShoppingList() {
     else if (sort === 'number') out.sort((a, b) => byNumber(a, b) || a.setName.localeCompare(b.setName));
     else if (sort === 'qty') out.sort((a, b) => b.qty - a.qty || byPrice(-1)(a, b));
     return out;
-  }, [all, rarity, kind, q, sort, maxPrice]);
+  }, [all, filters]);
 
-  const totalQty = lines.reduce((a, l) => a + l.qty, 0);
-  const total = lines.reduce((a, l) => a + l.qty * (l.slot.price ?? 0), 0);
-  const unpriced = lines.filter((l) => l.slot.price == null).length;
+  const { totalQty, total, unpriced } = shoppingTotals(lines);
   const notLoaded = started.filter((id) => !cached[id]);
+  const chips = shoppingActiveChips(filters, { setName });
+  const preferCopies = filters.copies.length ? filters.copies : undefined;
 
   const exportCsv = () => {
     const rows: (string | number | null)[][] = [['Set', 'Number', 'Card', 'Variant', 'Rarity', 'Qty needed', 'Copies needing it', 'Price (USD)', 'Line total (USD)', 'TCGplayer', 'eBay']];
@@ -158,8 +155,7 @@ export function ShoppingList() {
 
   /**
    * Shopping list is derived from missing owned slots (per copy). Purchasing marks the first
-   * free copy as owned, so the line drops naturally — no separate "purchased" flag. A rare
-   * shoppingDismissed flag only hides a stale line when every copy already owns the card.
+   * free copy as owned (preferring the copy filter when set), so the line drops naturally.
    */
   const onPurchased = async (l: Line) => {
     if (isReadOnly()) return;
@@ -179,6 +175,7 @@ export function ShoppingList() {
       page: loc.page || undefined,
       pocket: loc.pocket || undefined,
       locationLabel: loc.label,
+      preferCopyNames: preferCopies,
     });
     if (!result) {
       const ok = await confirmChange({
@@ -206,6 +203,9 @@ export function ShoppingList() {
     );
   }
 
+  const printSets = filters.sets.length ? filters.sets.map(setName).join(', ') : 'all started sets';
+  const printCopies = filters.copies.length ? ` — ${filters.copies.join(', ')}` : '';
+
   return (
     <div className="shopping">
       <div className="lib-head">
@@ -216,62 +216,95 @@ export function ShoppingList() {
         <button className="btn" onClick={() => window.print()} disabled={!lines.length}>Print</button>
       </div>
 
-      <div className="toolbar card no-print">
-        <label className="row small" style={{ gap: 6 }}>
-          Set
-          <select className="select" value={filter} onChange={(e) => { setFilter(e.target.value); setCopyName(''); }} aria-label="Filter by set">
-            <option value="">All started sets ({started.length})</option>
-            {started.map((id) => <option key={id} value={id}>{setName(id)}</option>)}
-          </select>
-        </label>
-        <label className="row small" style={{ gap: 6 }}>
-          Copy
-          <select className="select" value={copyName} onChange={(e) => setCopyName(e.target.value)} aria-label="Filter by copy">
-            <option value="">All copies</option>
-            {copyNames.map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-        </label>
-        <label className="row small" style={{ gap: 6 }}>
-          Rarity
-          <select className="select" value={rarity} onChange={(e) => setRarity(e.target.value)} aria-label="Filter by rarity">
-            <option value="">All rarities</option>
-            {rarities.map((r) => <option key={r}>{r}</option>)}
-          </select>
-        </label>
-        <label className="row small" style={{ gap: 6 }}>
-          Variant
-          <select className="select" value={kind} onChange={(e) => setKind(e.target.value as VariantKind | '')} aria-label="Filter by variant">
-            <option value="">All variants</option>
-            {VARIANT_KINDS.filter(([k]) => kinds.has(k)).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </select>
-        </label>
-        <div className="search" style={{ maxWidth: 220 }}>
-          <SearchIcon />
-          <input className="input" placeholder="Name or number…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the shopping list" />
+      <ActiveFilterSummary
+        chips={chips}
+        onRemove={(chip) => setFilters((f) => removeShoppingChip(f, chip))}
+        onReset={() => setFilters({ ...EMPTY_SHOPPING_FILTERS, sort: filters.sort })}
+        countLabel={`${totalQty.toLocaleString()} card${totalQty === 1 ? '' : 's'} shown`}
+        totalLabel={money(total)}
+      />
+
+      <CollapsibleFilters activeCount={chips.length} always={
+        <div className="filter-always">
+          <div className="search" style={{ flex: '1 1 160px', maxWidth: 280 }}>
+            <SearchIcon />
+            <input
+              className="input"
+              placeholder="Name or number…"
+              value={filters.q}
+              onChange={(e) => patch({ q: e.target.value })}
+              aria-label="Search the shopping list"
+            />
+          </div>
+          <label className="row small" style={{ gap: 6 }}>
+            Sort
+            <select className="select" value={filters.sort} onChange={(e) => patch({ sort: e.target.value })} aria-label="Sort shopping list">
+              <option value="set">Set order</option>
+              <option value="expensive">Most expensive first</option>
+              <option value="cheap">Cheapest first</option>
+              <option value="rarity">Rarest first</option>
+              <option value="name">Card name (A–Z)</option>
+              <option value="number">Card number</option>
+              <option value="qty">Most copies needed first</option>
+            </select>
+          </label>
+          <div className="total-box filter-total-box">
+            <span className="muted small">{totalQty.toLocaleString()} cards · filtered total</span>
+            <b>{money(total)}</b>
+          </div>
         </div>
-        <label className="row small" style={{ gap: 6 }}>
-          Sort
-          <select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort shopping list">
-            <option value="set">Set order</option>
-            <option value="expensive">Most expensive first</option>
-            <option value="cheap">Cheapest first</option>
-            <option value="rarity">Rarest first</option>
-            <option value="name">Card name (A–Z)</option>
-            <option value="number">Card number</option>
-            <option value="qty">Most copies needed first</option>
-          </select>
-        </label>
-        <label className="row small" style={{ gap: 6 }}>
-          Max price $
-          <input className="input" style={{ width: 80 }} inputMode="decimal" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="any" aria-label="Maximum price" />
-        </label>
-        <div className="spacer" />
-        <div className="total-box">
-          <span className="muted small">{totalQty.toLocaleString()} cards · running total</span>
-          <b>{money(total)}</b>
+      }>
+        <div className="filter-grid">
+          <MultiSelectDimension
+            label="Set"
+            options={started.map((id) => ({ value: id, label: setName(id) }))}
+            selected={filters.sets}
+            onChange={(sets) => patch({ sets })}
+          />
+          <MultiSelectDimension
+            label="Copy"
+            options={copyNames.map((n) => ({ value: n, label: n }))}
+            selected={filters.copies}
+            onChange={(copies) => patch({ copies })}
+            hint="All copies, or any subset — totals only count the chosen copies."
+          />
+          <MultiSelectDimension
+            label="Rarity"
+            options={rarities.map((r) => ({ value: r, label: r }))}
+            selected={filters.rarities}
+            onChange={(rarities) => patch({ rarities })}
+          />
+          <MultiSelectDimension
+            label="Printing"
+            options={kindOptions}
+            selected={filters.kinds}
+            onChange={(kinds) => patch({ kinds })}
+          />
+          <MultiSelectDimension
+            label="Type / group"
+            options={groupOptions}
+            selected={filters.groups}
+            onChange={(groups) => patch({ groups })}
+            hint="Main set, Classic Collection, promos, energies, variants…"
+          />
+          <label className="row small filter-max-price" style={{ gap: 6 }}>
+            Max price $
+            <input
+              className="input"
+              style={{ width: 88 }}
+              inputMode="decimal"
+              value={filters.maxPrice}
+              onChange={(e) => patch({ maxPrice: e.target.value.replace(/[^0-9.]/g, '') })}
+              placeholder="any"
+              aria-label="Maximum price"
+            />
+          </label>
         </div>
+      </CollapsibleFilters>
+
+      <div className="print-only">
+        <b>Card Vault shopping list</b> — {printSets}{printCopies} — {new Date().toLocaleDateString()} — {totalQty} cards, {money(total)}
       </div>
-      <div className="print-only"><b>Card Vault shopping list</b> — {filter ? setName(filter) : 'all started sets'}{copyName ? ` — ${copyName}` : ''} — {new Date().toLocaleDateString()} — {totalQty} cards, {money(total)}</div>
 
       {notLoaded.length > 0 && (
         <div className="suggest no-print" style={{ marginBottom: 10 }}>
@@ -344,7 +377,7 @@ export function ShoppingList() {
             </tr>
           </tfoot>
         </table>
-        {!lines.length && <div className="empty-state" style={{ color: 'var(--ink-3)' }}>🎉 Nothing to buy {filter ? 'for this set' : ''} — complete!</div>}
+        {!lines.length && <div className="empty-state" style={{ color: 'var(--ink-3)' }}>🎉 Nothing to buy {chips.length ? 'with these filters' : ''} — complete!</div>}
       </div>
     </div>
   );

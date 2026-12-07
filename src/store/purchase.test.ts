@@ -58,4 +58,17 @@ describe('firstAvailableCopy', () => {
     });
     expect(firstAvailableCopy(full, key)).toEqual({ ok: false, reason: 'all-owned' });
   });
+
+  it('prefers filtered copy names before falling back to FCFS', () => {
+    // Copy 1 still needs it, but the shopping list is filtered to Copy 2 + Copy 3.
+    expect(firstAvailableCopy(sc({}), key, ['Copy 2', 'Copy 3'])).toEqual({
+      ok: true,
+      copy: { id: 'c2', name: 'Copy 2' },
+      index: 1,
+    });
+    // Preferred copies already own it → fall back to Copy 1.
+    expect(
+      firstAvailableCopy(sc({ c2: { [key]: { c: 'NM' } }, c3: { [key]: { c: 'NM' } } }), key, ['Copy 2', 'Copy 3']),
+    ).toEqual({ ok: true, copy: { id: 'c1', name: 'Copy 1' }, index: 0 });
+  });
 });

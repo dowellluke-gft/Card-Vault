@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useCatalog } from '../lib/useCatalog';
 import { href } from '../lib/router';
 import { money } from '../lib/format';
@@ -8,7 +8,6 @@ import {
   activityKindLabel,
   pendingPlacements,
   type ActivityEntry,
-  type ActivityKind,
 } from '../store/activity';
 import {
   isReadOnly,
@@ -18,8 +17,21 @@ import {
   useCollection,
 } from '../store/collection';
 import { showToast } from '../lib/toast';
+import { useSessionState } from '../lib/sessionState';
+import {
+  EMPTY_ACTIVITY_FILTERS,
+  activityActiveChips,
+  matchesDateRange,
+  matchesMulti,
+  removeActivityChip,
+  sortRarities,
+  type ActivityFilterState,
+} from '../lib/listFilters';
+import { ActiveFilterSummary, CollapsibleFilters, MultiSelectDimension } from './MultiFilter';
 
 type Sort = 'newest' | 'oldest' | 'name' | 'set' | 'price';
+
+const SESSION_KEY = 'cv.activity.filters';
 
 function entryTitle(e: ActivityEntry): string {
   if (e.sealedName) return e.sealedName;
@@ -37,17 +49,10 @@ export function Activity() {
   const log = collection.activity ?? [];
   const pending = pendingPlacements(log);
   const readOnly = isReadOnly();
-
-  const [filterSet, setFilterSet] = useState('');
-  const [filterCopy, setFilterCopy] = useState('');
-  const [filterKind, setFilterKind] = useState<ActivityKind | 'pending' | ''>('');
-  const [filterRarity, setFilterRarity] = useState('');
-  const [q, setQ] = useState('');
-  const [sort, setSort] = useState<Sort>('newest');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [filters, setFilters] = useSessionState<ActivityFilterState>(SESSION_KEY, EMPTY_ACTIVITY_FILTERS);
 
   const setName = (id: string) => catalog?.sets.find((s) => s.id === id)?.name ?? id;
+  const patch = (partial: Partial<ActivityFilterState>) => setFilters((f) => ({ ...f, ...partial }));
 
   const setIds = useMemo(() => {
     const ids = new Set<string>();
@@ -64,22 +69,23 @@ export function Activity() {
   const rarities = useMemo(() => {
     const r = new Set<string>();
     for (const e of log) if (e.rarity) r.add(e.rarity);
-    return [...r].sort();
+    return sortRarities([...r]);
   }, [log]);
 
   const history = useMemo(() => {
     const pendingLatestIds = new Set(pending.map((p) => p.id));
-    const needle = q.trim().toLowerCase().replace(/^#/, '');
-    const fromMs = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : 0;
-    const toMs = toDate ? new Date(`${toDate}T23:59:59.999`).getTime() : Infinity;
+    const needle = filters.q.trim().toLowerCase().replace(/^#/, '');
 
     let out = log.filter((e) => {
-      if (filterSet && e.setId !== filterSet) return false;
-      if (filterCopy && e.copyName !== filterCopy) return false;
-      if (filterRarity && e.rarity !== filterRarity) return false;
-      if (filterKind === 'pending') return pendingLatestIds.has(e.id);
-      if (filterKind && e.kind !== filterKind) return false;
-      if (e.at < fromMs || e.at > toMs) return false;
+      if (!matchesMulti(filters.sets, e.setId)) return false;
+      if (!matchesMulti(filters.copies, e.copyName)) return false;
+      if (!matchesMulti(filters.rarities, e.rarity)) return false;
+      if (filters.kinds.length) {
+        const pendingHit = filters.kinds.includes('pending') && pendingLatestIds.has(e.id);
+        const kindHit = filters.kinds.includes(e.kind);
+        if (!pendingHit && !kindHit) return false;
+      }
+      if (!matchesDateRange(e.at, filters.fromDate, filters.toDate)) return false;
       if (needle) {
         const hay = `${e.cardName ?? ''} ${e.localId ?? ''} ${e.setName} ${e.sealedName ?? ''} ${e.variantLabel ?? ''} ${e.copyName ?? ''} ${activityKindLabel(e.kind)}`.toLowerCase();
         const num = (e.localId ?? '').toLowerCase().replace(/^0+(?=\d)/, '');
@@ -88,6 +94,7 @@ export function Activity() {
       return true;
     });
 
+    const sort = filters.sort as Sort;
     if (sort === 'newest') out = out.slice().sort((a, b) => b.at - a.at);
     else if (sort === 'oldest') out = out.slice().sort((a, b) => a.at - b.at);
     else if (sort === 'name') out = out.slice().sort((a, b) => entryTitle(a).localeCompare(entryTitle(b)) || b.at - a.at);
@@ -98,7 +105,12 @@ export function Activity() {
         return (b.price ?? 0) - (a.price ?? 0);
       });
     return out;
-  }, [log, pending, filterSet, filterCopy, filterKind, filterRarity, q, sort, fromDate, toDate]);
+  }, [log, pending, filters]);
+
+  const chips = activityActiveChips(filters, {
+    setName,
+    kindLabel: (k) => ACTIVITY_FILTER_KINDS.find((x) => x.value === k)?.label ?? activityKindLabel(k as never),
+  });
 
   const onPlace = (groupId: string) => {
     if (markActivityPlaced(groupId)) {
@@ -129,6 +141,8 @@ export function Activity() {
     );
   }
 
+  const showPendingBanner = pending.length > 0 && !filters.kinds.includes('pending');
+
   return (
     <div className="activity">
       <div className="lib-head">
@@ -139,7 +153,7 @@ export function Activity() {
         </span>
       </div>
 
-      {pending.length > 0 && filterKind !== 'pending' && (
+      {showPendingBanner && (
         <section className="activity-pending card">
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
             <h2 style={{ margin: 0, fontSize: 16 }}>To place in binder</h2>
@@ -177,77 +191,77 @@ export function Activity() {
         </section>
       )}
 
-      <div className="toolbar card no-print">
-        <label className="row small" style={{ gap: 6 }}>
-          Set
-          <select className="select" value={filterSet} onChange={(e) => setFilterSet(e.target.value)} aria-label="Filter by set">
-            <option value="">All sets</option>
-            {setIds.map((id) => (
-              <option key={id} value={id}>
-                {setName(id)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="row small" style={{ gap: 6 }}>
-          Copy
-          <select className="select" value={filterCopy} onChange={(e) => setFilterCopy(e.target.value)} aria-label="Filter by copy">
-            <option value="">All copies</option>
-            {copyNames.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="row small" style={{ gap: 6 }}>
-          Type
-          <select
-            className="select"
-            value={filterKind}
-            onChange={(e) => setFilterKind(e.target.value as ActivityKind | 'pending' | '')}
-            aria-label="Filter by activity type"
-          >
-            <option value="">All activity</option>
-            {ACTIVITY_FILTER_KINDS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="row small" style={{ gap: 6 }}>
-          Rarity
-          <select className="select" value={filterRarity} onChange={(e) => setFilterRarity(e.target.value)} aria-label="Filter by rarity">
-            <option value="">All rarities</option>
-            {rarities.map((r) => (
-              <option key={r}>{r}</option>
-            ))}
-          </select>
-        </label>
-        <div className="search" style={{ maxWidth: 220 }}>
-          <SearchIcon />
-          <input className="input" placeholder="Name or number…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search activity" />
+      <ActiveFilterSummary
+        chips={chips}
+        onRemove={(chip) => setFilters((f) => removeActivityChip(f, chip))}
+        onReset={() => setFilters({ ...EMPTY_ACTIVITY_FILTERS, sort: filters.sort })}
+        countLabel={`${history.length.toLocaleString()} event${history.length === 1 ? '' : 's'} shown`}
+      />
+
+      <CollapsibleFilters
+        activeCount={chips.length}
+        always={
+          <div className="filter-always">
+            <div className="search" style={{ flex: '1 1 160px', maxWidth: 280 }}>
+              <SearchIcon />
+              <input
+                className="input"
+                placeholder="Name or number…"
+                value={filters.q}
+                onChange={(e) => patch({ q: e.target.value })}
+                aria-label="Search activity"
+              />
+            </div>
+            <label className="row small" style={{ gap: 6 }}>
+              Sort
+              <select className="select" value={filters.sort} onChange={(e) => patch({ sort: e.target.value })} aria-label="Sort activity">
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="name">Card / product name</option>
+                <option value="set">Set</option>
+                <option value="price">Price (high → low)</option>
+              </select>
+            </label>
+          </div>
+        }
+      >
+        <div className="filter-grid">
+          <MultiSelectDimension
+            label="Set"
+            options={setIds.map((id) => ({ value: id, label: setName(id) }))}
+            selected={filters.sets}
+            onChange={(sets) => patch({ sets })}
+          />
+          <MultiSelectDimension
+            label="Copy"
+            options={copyNames.map((n) => ({ value: n, label: n }))}
+            selected={filters.copies}
+            onChange={(copies) => patch({ copies })}
+          />
+          <MultiSelectDimension
+            label="Type"
+            options={ACTIVITY_FILTER_KINDS.map((k) => ({ value: k.value, label: k.label }))}
+            selected={filters.kinds}
+            onChange={(kinds) => patch({ kinds })}
+          />
+          <MultiSelectDimension
+            label="Rarity"
+            options={rarities.map((r) => ({ value: r, label: r }))}
+            selected={filters.rarities}
+            onChange={(rarities) => patch({ rarities })}
+          />
+          <div className="filter-dates">
+            <label className="row small" style={{ gap: 6 }}>
+              From
+              <input className="input" type="date" value={filters.fromDate} onChange={(e) => patch({ fromDate: e.target.value })} aria-label="From date" />
+            </label>
+            <label className="row small" style={{ gap: 6 }}>
+              To
+              <input className="input" type="date" value={filters.toDate} onChange={(e) => patch({ toDate: e.target.value })} aria-label="To date" />
+            </label>
+          </div>
         </div>
-        <label className="row small" style={{ gap: 6 }}>
-          Sort
-          <select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort activity">
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="name">Card / product name</option>
-            <option value="set">Set</option>
-            <option value="price">Price (high → low)</option>
-          </select>
-        </label>
-        <label className="row small" style={{ gap: 6 }}>
-          From
-          <input className="input" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} aria-label="From date" />
-        </label>
-        <label className="row small" style={{ gap: 6 }}>
-          To
-          <input className="input" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} aria-label="To date" />
-        </label>
-      </div>
+      </CollapsibleFilters>
 
       <div className="card" style={{ padding: '4px 0' }}>
         <ul className="activity-list history">

@@ -3,23 +3,34 @@ import type { Slot } from '../data/types';
 import {
   ALL_SENTINEL,
   EMPTY_SHOPPING_FILTERS,
+  SHOPPING_SORT_DEFAULT,
   chipsForDimension,
   clearMulti,
+  compareCardNumber,
+  compareNullableNumber,
+  compareShoppingLines,
+  cycleShoppingSort,
   filterCopiesNeeding,
   filterShoppingLines,
   isAllSelected,
   isUnrestricted,
+  lineTotalValue,
   matchesMulti,
+  normalizeShoppingSort,
+  parseShoppingSortKey,
   pruneMulti,
   removeShoppingChip,
   selectAllMulti,
   shoppingActiveChips,
+  shoppingSortAria,
   shoppingTotals,
   slotGroupId,
   slotGroupLabel,
   sortRarities,
+  sortShoppingLines,
   toggleMulti,
   variantKind,
+  type SortableShoppingLine,
 } from './listFilters';
 
 const slot = (partial: Partial<Slot> & Pick<Slot, 'key' | 'localId' | 'name' | 'variantKey' | 'variantLabel'>): Slot => ({
@@ -267,5 +278,114 @@ describe('totals and active chips', () => {
       'Illustration Rare',
       'Special Illustration Rare',
     ]);
+  });
+});
+
+describe('shopping column sort', () => {
+  const line = (
+    partial: Partial<SortableShoppingLine> & {
+      localId?: string;
+      name?: string;
+      variantLabel?: string;
+      price?: number | null;
+      rarity?: string;
+    },
+  ): SortableShoppingLine => ({
+    setName: partial.setName ?? 'Set A',
+    qty: partial.qty ?? 1,
+    slot: {
+      localId: partial.localId ?? partial.slot?.localId ?? '001',
+      name: partial.name ?? partial.slot?.name ?? 'Card',
+      variantLabel: partial.variantLabel ?? partial.slot?.variantLabel ?? 'Normal',
+      rarity: partial.rarity ?? partial.slot?.rarity ?? 'Common',
+      price: partial.price !== undefined ? partial.price : (partial.slot?.price ?? 1),
+    },
+  });
+
+  it('cycles header sort asc → desc → default', () => {
+    expect(cycleShoppingSort(SHOPPING_SORT_DEFAULT, 'price')).toBe('price-asc');
+    expect(cycleShoppingSort('price-asc', 'price')).toBe('price-desc');
+    expect(cycleShoppingSort('price-desc', 'price')).toBe(SHOPPING_SORT_DEFAULT);
+    expect(cycleShoppingSort('qty-asc', 'card')).toBe('card-asc');
+  });
+
+  it('maps legacy session keys and sets aria-sort', () => {
+    expect(normalizeShoppingSort('expensive')).toBe('price-desc');
+    expect(normalizeShoppingSort('cheap')).toBe('price-asc');
+    expect(normalizeShoppingSort('number')).toBe('card-asc');
+    expect(normalizeShoppingSort('qty')).toBe('qty-desc');
+    expect(parseShoppingSortKey('line-asc')).toEqual({ column: 'line', dir: 'asc', key: 'line-asc' });
+    expect(shoppingSortAria('price-desc', 'price')).toBe('descending');
+    expect(shoppingSortAria('price-desc', 'card')).toBe('none');
+    expect(shoppingSortAria('line-asc', 'running')).toBe('ascending');
+  });
+
+  it('compares card numbers with name tie-break', () => {
+    const a = line({ localId: '2', name: 'B' });
+    const b = line({ localId: '10', name: 'A' });
+    const c = line({ localId: '2', name: 'A' });
+    expect(compareCardNumber(a, b)).toBeLessThan(0);
+    expect(compareCardNumber(c, a)).toBeLessThan(0);
+  });
+
+  it('keeps null market prices last in both directions', () => {
+    expect(compareNullableNumber(null, 5, 1)).toBeGreaterThan(0);
+    expect(compareNullableNumber(null, 5, -1)).toBeGreaterThan(0);
+    expect(compareNullableNumber(2, null, -1)).toBeLessThan(0);
+    expect(compareNullableNumber(2, 10, 1)).toBeLessThan(0);
+    expect(compareNullableNumber(10, 2, -1)).toBeLessThan(0);
+  });
+
+  it('sorts each column by its nature', () => {
+    const rows = [
+      line({ setName: 'Zard Set', localId: '010', name: 'Zard', variantLabel: 'Holo', qty: 1, price: 50 }),
+      line({ setName: 'Alpha', localId: '002', name: 'Bulba', variantLabel: 'Normal', qty: 3, price: 2 }),
+      line({ setName: 'Alpha', localId: '001', name: 'Mew', variantLabel: 'Reverse', qty: 2, price: null }),
+    ];
+
+    expect([...rows].sort((a, b) => compareShoppingLines(a, b, 'card-asc')).map((r) => r.slot.localId)).toEqual([
+      '001',
+      '002',
+      '010',
+    ]);
+    expect([...rows].sort((a, b) => compareShoppingLines(a, b, 'set-asc')).map((r) => r.setName)).toEqual([
+      'Alpha',
+      'Alpha',
+      'Zard Set',
+    ]);
+    expect([...rows].sort((a, b) => compareShoppingLines(a, b, 'variant-asc')).map((r) => r.slot.variantLabel)).toEqual([
+      'Holo',
+      'Normal',
+      'Reverse',
+    ]);
+    expect([...rows].sort((a, b) => compareShoppingLines(a, b, 'qty-desc')).map((r) => r.qty)).toEqual([3, 2, 1]);
+    expect([...rows].sort((a, b) => compareShoppingLines(a, b, 'price-asc')).map((r) => r.slot.price)).toEqual([
+      2,
+      50,
+      null,
+    ]);
+    expect([...rows].sort((a, b) => compareShoppingLines(a, b, 'price-desc')).map((r) => r.slot.price)).toEqual([
+      50,
+      2,
+      null,
+    ]);
+    expect(lineTotalValue(rows[0])).toBe(50);
+    expect(lineTotalValue(rows[2])).toBeNull();
+    expect([...rows].sort((a, b) => compareShoppingLines(a, b, 'line-desc')).map((r) => lineTotalValue(r))).toEqual([
+      50,
+      6,
+      null,
+    ]);
+  });
+
+  it('sortShoppingLines leaves set-order untouched and sorts running/line the same', () => {
+    const rows = [
+      line({ localId: '003', price: 1, qty: 1 }),
+      line({ localId: '001', price: 10, qty: 2 }),
+      line({ localId: '002', price: 3, qty: 1 }),
+    ];
+    const untouched = sortShoppingLines([...rows], SHOPPING_SORT_DEFAULT);
+    expect(untouched.map((r) => r.slot.localId)).toEqual(['003', '001', '002']);
+    expect(sortShoppingLines([...rows], 'line-asc').map((r) => r.slot.localId)).toEqual(['003', '002', '001']);
   });
 });

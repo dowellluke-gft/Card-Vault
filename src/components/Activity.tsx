@@ -21,6 +21,7 @@ import { useSessionState } from '../lib/sessionState';
 import {
   EMPTY_ACTIVITY_FILTERS,
   activityActiveChips,
+  isAllSelected,
   matchesDateRange,
   matchesMulti,
   removeActivityChip,
@@ -72,15 +73,18 @@ export function Activity() {
     return sortRarities([...r]);
   }, [log]);
 
+  const kindValues = useMemo(() => ACTIVITY_FILTER_KINDS.map((k) => k.value), []);
+
   const history = useMemo(() => {
     const pendingLatestIds = new Set(pending.map((p) => p.id));
     const needle = filters.q.trim().toLowerCase().replace(/^#/, '');
+    const kindsUnrestricted = !filters.kinds.length || isAllSelected(filters.kinds, kindValues);
 
     let out = log.filter((e) => {
-      if (!matchesMulti(filters.sets, e.setId)) return false;
-      if (!matchesMulti(filters.copies, e.copyName)) return false;
-      if (!matchesMulti(filters.rarities, e.rarity)) return false;
-      if (filters.kinds.length) {
+      if (!matchesMulti(filters.sets, e.setId, setIds)) return false;
+      if (!matchesMulti(filters.copies, e.copyName, copyNames)) return false;
+      if (!matchesMulti(filters.rarities, e.rarity, rarities)) return false;
+      if (!kindsUnrestricted) {
         const pendingHit = filters.kinds.includes('pending') && pendingLatestIds.has(e.id);
         const kindHit = filters.kinds.includes(e.kind);
         if (!pendingHit && !kindHit) return false;
@@ -105,12 +109,16 @@ export function Activity() {
         return (b.price ?? 0) - (a.price ?? 0);
       });
     return out;
-  }, [log, pending, filters]);
+  }, [log, pending, filters, setIds, copyNames, rarities, kindValues]);
 
-  const chips = activityActiveChips(filters, {
-    setName,
-    kindLabel: (k) => ACTIVITY_FILTER_KINDS.find((x) => x.value === k)?.label ?? activityKindLabel(k as never),
-  });
+  const chips = activityActiveChips(
+    filters,
+    {
+      setName,
+      kindLabel: (k) => ACTIVITY_FILTER_KINDS.find((x) => x.value === k)?.label ?? activityKindLabel(k as never),
+    },
+    { sets: setIds, copies: copyNames, kinds: kindValues, rarities },
+  );
 
   const onPlace = (groupId: string) => {
     if (markActivityPlaced(groupId)) {
@@ -141,7 +149,8 @@ export function Activity() {
     );
   }
 
-  const showPendingBanner = pending.length > 0 && !filters.kinds.includes('pending');
+  const showPendingBanner =
+    pending.length > 0 && !(filters.kinds.includes('pending') && !isAllSelected(filters.kinds, kindValues));
 
   return (
     <div className="activity">

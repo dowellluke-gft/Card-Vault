@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Slot } from '../data/types';
 import {
+  ALL_SENTINEL,
   EMPTY_SHOPPING_FILTERS,
+  chipsForDimension,
+  clearMulti,
   filterCopiesNeeding,
   filterShoppingLines,
+  isAllSelected,
   isUnrestricted,
   matchesMulti,
-  normalizeMulti,
+  pruneMulti,
   removeShoppingChip,
+  selectAllMulti,
   shoppingActiveChips,
   shoppingTotals,
   slotGroupId,
@@ -26,22 +31,38 @@ const slot = (partial: Partial<Slot> & Pick<Slot, 'key' | 'localId' | 'name' | '
   ...partial,
 });
 
-describe('matchesMulti / toggle / normalize', () => {
-  it('treats empty selection as unrestricted', () => {
+describe('matchesMulti / All / Clear', () => {
+  const options = ['a', 'b', 'c'];
+
+  it('treats empty selection (Clear) as unrestricted', () => {
     expect(isUnrestricted([])).toBe(true);
     expect(matchesMulti([], 'Illustration Rare')).toBe(true);
     expect(matchesMulti(['Illustration Rare', 'Special Illustration Rare'], 'Illustration Rare')).toBe(true);
     expect(matchesMulti(['Illustration Rare'], 'Ultra Rare')).toBe(false);
   });
 
-  it('toggles values on and off', () => {
-    expect(toggleMulti([], 'a')).toEqual(['a']);
-    expect(toggleMulti(['a', 'b'], 'a')).toEqual(['b']);
+  it('All selects every option; Clear empties', () => {
+    expect(selectAllMulti(options)).toEqual(['a', 'b', 'c']);
+    expect(isAllSelected(selectAllMulti(options), options)).toBe(true);
+    expect(clearMulti()).toEqual([]);
+    expect(isAllSelected([], options)).toBe(false);
   });
 
-  it('normalizes a full selection back to unrestricted', () => {
-    expect(normalizeMulti(['a', 'b'], ['a', 'b'])).toEqual([]);
-    expect(normalizeMulti(['a'], ['a', 'b'])).toEqual(['a']);
+  it('explicit All (every option) is unrestricted for matching', () => {
+    expect(matchesMulti(['a', 'b', 'c'], 'a', options)).toBe(true);
+    expect(matchesMulti(['a', 'b', 'c'], 'z', options)).toBe(true);
+    expect(matchesMulti(['a', 'b'], 'c', options)).toBe(false);
+  });
+
+  it('toggling off one value after All leaves a partial selection', () => {
+    const all = selectAllMulti(options);
+    expect(toggleMulti(all, 'b')).toEqual(['a', 'c']);
+    expect(isAllSelected(toggleMulti(all, 'b'), options)).toBe(false);
+  });
+
+  it('prunes stale values without collapsing All to Clear', () => {
+    expect(pruneMulti(['a', 'b', 'c'], ['a', 'b'])).toEqual(['a', 'b']);
+    expect(pruneMulti([], ['a', 'b'])).toEqual([]);
   });
 });
 
@@ -81,9 +102,11 @@ describe('variantKind + slot groups', () => {
 describe('filterCopiesNeeding + shopping line filters', () => {
   it('limits needing copies to the selected subset (OR within copy dimension)', () => {
     const need = [{ name: 'Copy 1' }, { name: 'Copy 2' }, { name: 'Copy 3' }];
+    const available = ['Copy 1', 'Copy 2', 'Copy 3'];
     expect(filterCopiesNeeding(need, []).map((c) => c.name)).toEqual(['Copy 1', 'Copy 2', 'Copy 3']);
     expect(filterCopiesNeeding(need, ['Copy 2']).map((c) => c.name)).toEqual(['Copy 2']);
     expect(filterCopiesNeeding(need, ['Copy 2', 'Copy 3']).map((c) => c.name)).toEqual(['Copy 2', 'Copy 3']);
+    expect(filterCopiesNeeding(need, available, available).map((c) => c.name)).toEqual(['Copy 1', 'Copy 2', 'Copy 3']);
   });
 
   it('ANDs rarities × groups × kinds and ORs within each', () => {
@@ -133,7 +156,6 @@ describe('filterCopiesNeeding + shopping line filters', () => {
       },
     ];
 
-    // IR + SIR for all groups → both illustration lines
     const irSir = filterShoppingLines(lines, {
       rarities: ['Illustration Rare', 'Special Illustration Rare'],
       kinds: [],
@@ -143,7 +165,6 @@ describe('filterCopiesNeeding + shopping line filters', () => {
     });
     expect(irSir.map((l) => l.slot.name)).toEqual(['IR', 'SIR']);
 
-    // Classic Collection only
     const collectors = filterShoppingLines(lines, {
       rarities: [],
       kinds: [],
@@ -153,7 +174,6 @@ describe('filterCopiesNeeding + shopping line filters', () => {
     });
     expect(collectors.map((l) => l.slot.name)).toEqual(['IR']);
 
-    // Promos group
     const promos = filterShoppingLines(lines, {
       rarities: [],
       kinds: [],
@@ -195,7 +215,14 @@ describe('totals and active chips', () => {
       maxPrice: '25',
       q: 'mew',
     };
-    const chips = shoppingActiveChips(filters, { setName: (id) => (id === '30th' ? '30th Celebration' : id) });
+    const options = {
+      sets: ['30th', 'me'],
+      copies: ['Copy 1', 'Copy 2', 'Copy 3'],
+      rarities: ['Illustration Rare', 'Special Illustration Rare', 'Common'],
+      kinds: ['normal', 'promo'],
+      groups: ['main'],
+    };
+    const chips = shoppingActiveChips(filters, { setName: (id) => (id === '30th' ? '30th Celebration' : id) }, options);
     expect(chips.map((c) => c.label)).toEqual([
       '30th Celebration',
       'Copy 2',
@@ -207,6 +234,31 @@ describe('totals and active chips', () => {
     const withoutCopy = removeShoppingChip(filters, chips[1]);
     expect(withoutCopy.copies).toEqual([]);
     expect(removeShoppingChip(filters, chips.find((c) => c.dimension === 'maxPrice')!).maxPrice).toBe('');
+  });
+
+  it('collapses a full All selection to a single All chip', () => {
+    expect(
+      chipsForDimension('rarities', ['Common', 'Rare'], ['Common', 'Rare'], (r) => r, 'All rarities'),
+    ).toEqual([{ key: 'rarities:all', dimension: 'rarities', value: ALL_SENTINEL, label: 'All rarities' }]);
+
+    const filters = {
+      ...EMPTY_SHOPPING_FILTERS,
+      copies: ['Copy 1', 'Copy 2'],
+      rarities: ['Common', 'Rare'],
+    };
+    const chips = shoppingActiveChips(
+      filters,
+      { setName: (id) => id },
+      {
+        sets: ['30th'],
+        copies: ['Copy 1', 'Copy 2'],
+        rarities: ['Common', 'Rare'],
+        kinds: [],
+        groups: [],
+      },
+    );
+    expect(chips.map((c) => c.label)).toEqual(['All copies', 'All rarities']);
+    expect(removeShoppingChip(filters, chips[0]).copies).toEqual([]);
   });
 
   it('sorts rarities by rank', () => {

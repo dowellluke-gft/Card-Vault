@@ -56,21 +56,43 @@ export function slotGroupLabel(groupId: string): string {
   return groupLabel(groupId);
 }
 
-/** True when the multi-select is unrestricted (empty = All). */
+/** Sentinel stored on a single summary chip when every option in a dimension is selected. */
+export const ALL_SENTINEL = '__all__';
+
+/** True when nothing is selected — Clear state; list is unrestricted. */
 export function isUnrestricted(selected: readonly string[]): boolean {
   return selected.length === 0;
 }
 
-/** OR match: empty selected means pass; otherwise value must be in selected. */
-export function matchesMulti(selected: readonly string[], value: string | undefined | null): boolean {
+/** True when every available option is selected (explicit All). */
+export function isAllSelected(selected: readonly string[], options: readonly string[]): boolean {
+  return options.length > 0 && options.every((o) => selected.includes(o));
+}
+
+/**
+ * OR match within a dimension.
+ * Empty (Clear) = no restriction. Explicit All (every option selected) = no restriction.
+ * Otherwise the value must be in `selected`.
+ */
+export function matchesMulti(
+  selected: readonly string[],
+  value: string | undefined | null,
+  options?: readonly string[],
+): boolean {
   if (isUnrestricted(selected)) return true;
+  if (options && isAllSelected(selected, options)) return true;
   if (value == null || value === '') return false;
   return selected.includes(value);
 }
 
 /** OR match when an item can belong to several values (e.g. activity kinds). */
-export function matchesMultiAny(selected: readonly string[], values: readonly (string | undefined | null)[]): boolean {
+export function matchesMultiAny(
+  selected: readonly string[],
+  values: readonly (string | undefined | null)[],
+  options?: readonly string[],
+): boolean {
   if (isUnrestricted(selected)) return true;
+  if (options && isAllSelected(selected, options)) return true;
   return values.some((v) => v != null && v !== '' && selected.includes(v));
 }
 
@@ -78,25 +100,20 @@ export function toggleMulti(selected: readonly string[], value: string): string[
   return selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value];
 }
 
-/** All = unrestricted (empty). Clear = same — select none means no restriction. */
+/** Clear = deselect everything (no restriction). */
 export function clearMulti(): string[] {
   return [];
 }
 
+/** All = select every available value (checkboxes all on). */
 export function selectAllMulti(options: readonly string[]): string[] {
   return [...options];
 }
 
-/**
- * Selecting every available option is equivalent to unrestricted for filtering.
- * Normalize to [] so summaries and persistence stay compact.
- */
-export function normalizeMulti(selected: readonly string[], options: readonly string[]): string[] {
+/** Drop values that are no longer available; keep explicit All / Clear / partial as-is. */
+export function pruneMulti(selected: readonly string[], options: readonly string[]): string[] {
   if (!selected.length) return [];
-  if (options.length > 0 && options.every((o) => selected.includes(o)) && selected.every((s) => options.includes(s))) {
-    return [];
-  }
-  return [...selected];
+  return selected.filter((s) => options.includes(s));
 }
 
 export interface ShoppingFilterState {
@@ -156,13 +173,14 @@ export interface FilterableSlotLine {
 export function filterShoppingLines<T extends FilterableSlotLine>(
   lines: T[],
   filters: Pick<ShoppingFilterState, 'rarities' | 'kinds' | 'groups' | 'q' | 'maxPrice'>,
+  options?: Partial<Pick<ShoppingChipOptions, 'rarities' | 'kinds' | 'groups'>>,
 ): T[] {
   const needle = filters.q.trim().toLowerCase().replace(/^#/, '');
   const cap = Number(filters.maxPrice);
   return lines.filter((l) => {
-    if (!matchesMulti(filters.rarities, l.slot.rarity)) return false;
-    if (!matchesMulti(filters.kinds, variantKind(l.slot))) return false;
-    if (!matchesMulti(filters.groups, slotGroupId(l.slot, !!l.isPromoSet))) return false;
+    if (!matchesMulti(filters.rarities, l.slot.rarity, options?.rarities)) return false;
+    if (!matchesMulti(filters.kinds, variantKind(l.slot), options?.kinds)) return false;
+    if (!matchesMulti(filters.groups, slotGroupId(l.slot, !!l.isPromoSet), options?.groups)) return false;
     if (filters.maxPrice && cap > 0 && (l.slot.price == null || l.slot.price > cap)) return false;
     if (needle) {
       const name = l.slot.name.toLowerCase();
@@ -190,9 +208,17 @@ export function shoppingTotals(lines: readonly { qty: number; slot: { price: num
   return { totalQty, total, unpriced };
 }
 
-/** Restrict needing-copies to the selected copy names (empty = all). */
-export function filterCopiesNeeding<T extends { name: string }>(need: T[], copyNames: readonly string[]): T[] {
+/**
+ * Restrict needing-copies to the selected copy names.
+ * Empty or explicit All (every available copy) = no restriction.
+ */
+export function filterCopiesNeeding<T extends { name: string }>(
+  need: T[],
+  copyNames: readonly string[],
+  availableCopyNames?: readonly string[],
+): T[] {
   if (isUnrestricted(copyNames)) return need;
+  if (availableCopyNames && isAllSelected(copyNames, availableCopyNames)) return need;
   return need.filter((c) => copyNames.includes(c.name));
 }
 
@@ -203,6 +229,34 @@ export interface ActiveChip {
   label: string;
 }
 
+/** Chips for one multi-select dimension: one "All …" chip when fully selected, else one per value. */
+export function chipsForDimension(
+  dimension: string,
+  selected: readonly string[],
+  options: readonly string[],
+  labelFor: (value: string) => string,
+  allLabel: string,
+): ActiveChip[] {
+  if (!selected.length) return [];
+  if (isAllSelected(selected, options)) {
+    return [{ key: `${dimension}:all`, dimension, value: ALL_SENTINEL, label: allLabel }];
+  }
+  return selected.map((value) => ({
+    key: `${dimension}:${value}`,
+    dimension,
+    value,
+    label: labelFor(value),
+  }));
+}
+
+export interface ShoppingChipOptions {
+  sets: readonly string[];
+  copies: readonly string[];
+  rarities: readonly string[];
+  kinds: readonly string[];
+  groups: readonly string[];
+}
+
 export function shoppingActiveChips(
   filters: ShoppingFilterState,
   labels: {
@@ -210,27 +264,27 @@ export function shoppingActiveChips(
     kindLabel?: (k: string) => string;
     groupLabel?: (g: string) => string;
   },
+  options: ShoppingChipOptions,
 ): ActiveChip[] {
-  const chips: ActiveChip[] = [];
-  for (const id of filters.sets) chips.push({ key: `set:${id}`, dimension: 'sets', value: id, label: labels.setName(id) });
-  for (const n of filters.copies) chips.push({ key: `copy:${n}`, dimension: 'copies', value: n, label: n });
-  for (const r of filters.rarities) chips.push({ key: `rarity:${r}`, dimension: 'rarities', value: r, label: r });
-  for (const k of filters.kinds) {
-    chips.push({
-      key: `kind:${k}`,
-      dimension: 'kinds',
-      value: k,
-      label: labels.kindLabel?.(k) ?? VARIANT_KIND_LABEL[k as VariantKind] ?? k,
-    });
-  }
-  for (const g of filters.groups) {
-    chips.push({
-      key: `group:${g}`,
-      dimension: 'groups',
-      value: g,
-      label: labels.groupLabel?.(g) ?? slotGroupLabel(g),
-    });
-  }
+  const chips: ActiveChip[] = [
+    ...chipsForDimension('sets', filters.sets, options.sets, labels.setName, 'All sets'),
+    ...chipsForDimension('copies', filters.copies, options.copies, (n) => n, 'All copies'),
+    ...chipsForDimension('rarities', filters.rarities, options.rarities, (r) => r, 'All rarities'),
+    ...chipsForDimension(
+      'kinds',
+      filters.kinds,
+      options.kinds,
+      (k) => labels.kindLabel?.(k) ?? VARIANT_KIND_LABEL[k as VariantKind] ?? k,
+      'All printings',
+    ),
+    ...chipsForDimension(
+      'groups',
+      filters.groups,
+      options.groups,
+      (g) => labels.groupLabel?.(g) ?? slotGroupLabel(g),
+      'All types',
+    ),
+  ];
   if (filters.maxPrice.trim()) {
     chips.push({ key: 'maxPrice', dimension: 'maxPrice', value: filters.maxPrice, label: `≤ $${filters.maxPrice}` });
   }
@@ -246,18 +300,29 @@ export function removeShoppingChip(filters: ShoppingFilterState, chip: ActiveChi
   const key = chip.dimension as 'sets' | 'copies' | 'rarities' | 'kinds' | 'groups';
   const list = filters[key];
   if (!Array.isArray(list)) return filters;
+  // Tapping the compact "All …" chip clears the dimension (back to unrestricted).
+  if (chip.value === ALL_SENTINEL) return { ...filters, [key]: clearMulti() };
   return { ...filters, [key]: list.filter((v) => v !== chip.value) };
+}
+
+export interface ActivityChipOptions {
+  sets: readonly string[];
+  copies: readonly string[];
+  kinds: readonly string[];
+  rarities: readonly string[];
 }
 
 export function activityActiveChips(
   filters: ActivityFilterState,
   labels: { setName: (id: string) => string; kindLabel: (k: string) => string },
+  options: ActivityChipOptions,
 ): ActiveChip[] {
-  const chips: ActiveChip[] = [];
-  for (const id of filters.sets) chips.push({ key: `set:${id}`, dimension: 'sets', value: id, label: labels.setName(id) });
-  for (const n of filters.copies) chips.push({ key: `copy:${n}`, dimension: 'copies', value: n, label: n });
-  for (const k of filters.kinds) chips.push({ key: `kind:${k}`, dimension: 'kinds', value: k, label: labels.kindLabel(k) });
-  for (const r of filters.rarities) chips.push({ key: `rarity:${r}`, dimension: 'rarities', value: r, label: r });
+  const chips: ActiveChip[] = [
+    ...chipsForDimension('sets', filters.sets, options.sets, labels.setName, 'All sets'),
+    ...chipsForDimension('copies', filters.copies, options.copies, (n) => n, 'All copies'),
+    ...chipsForDimension('kinds', filters.kinds, options.kinds, labels.kindLabel, 'All types'),
+    ...chipsForDimension('rarities', filters.rarities, options.rarities, (r) => r, 'All rarities'),
+  ];
   if (filters.fromDate) chips.push({ key: 'fromDate', dimension: 'fromDate', value: filters.fromDate, label: `From ${filters.fromDate}` });
   if (filters.toDate) chips.push({ key: 'toDate', dimension: 'toDate', value: filters.toDate, label: `To ${filters.toDate}` });
   if (filters.q.trim()) chips.push({ key: 'q', dimension: 'q', value: filters.q, label: `“${filters.q.trim()}”` });
@@ -271,6 +336,7 @@ export function removeActivityChip(filters: ActivityFilterState, chip: ActiveChi
   const key = chip.dimension as 'sets' | 'copies' | 'kinds' | 'rarities';
   const list = filters[key];
   if (!Array.isArray(list)) return filters;
+  if (chip.value === ALL_SENTINEL) return { ...filters, [key]: clearMulti() };
   return { ...filters, [key]: list.filter((v) => v !== chip.value) };
 }
 

@@ -29,6 +29,7 @@ import {
   VARIANT_KINDS,
   filterCopiesNeeding,
   filterShoppingLines,
+  isAllSelected,
   matchesMulti,
   rarityRank,
   removeShoppingChip,
@@ -67,17 +68,26 @@ export function ShoppingList() {
 
   const patch = (partial: Partial<ShoppingFilterState>) => setFilters((f) => ({ ...f, ...partial }));
 
+  const copyNames = useMemo(() => {
+    const names: string[] = [];
+    for (const id of started) {
+      if (!matchesMulti(filters.sets, id, started)) continue;
+      for (const c of setCollectionOf(collection, id).copies) if (!names.includes(c.name)) names.push(c.name);
+    }
+    return names;
+  }, [started.join(','), collection, filters.sets.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Candidate lines before rarity/kind/group/search/price — set + copy multi-select applied here so menus stay useful.
   const all = useMemo(() => {
     const out: Line[] = [];
     for (const id of started) {
-      if (!matchesMulti(filters.sets, id)) continue;
+      if (!matchesMulti(filters.sets, id, started)) continue;
       const d = cached[id];
       if (!d) continue;
       const sc = setCollectionOf(collection, id);
       for (const slot of binderSlots(d, sc)) {
         if (isShoppingDismissed(sc, slot.key)) continue;
-        const need = filterCopiesNeeding(copiesNeeding(sc, slot), filters.copies);
+        const need = filterCopiesNeeding(copiesNeeding(sc, slot), filters.copies, copyNames);
         if (!need.length) continue;
         out.push({
           setId: id,
@@ -91,16 +101,7 @@ export function ShoppingList() {
       }
     }
     return out;
-  }, [started.join(','), cached, collection, filters.sets.join('\0'), filters.copies.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const copyNames = useMemo(() => {
-    const names: string[] = [];
-    for (const id of started) {
-      if (!matchesMulti(filters.sets, id)) continue;
-      for (const c of setCollectionOf(collection, id).copies) if (!names.includes(c.name)) names.push(c.name);
-    }
-    return names;
-  }, [started.join(','), collection, filters.sets.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [started.join(','), cached, collection, filters.sets.join('\0'), filters.copies.join('\0'), copyNames.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rarities = useMemo(
     () => sortRarities([...new Set(all.map((l) => l.slot.rarity))]),
@@ -118,8 +119,15 @@ export function ShoppingList() {
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [all]);
 
+  const kindValues = useMemo(() => kindOptions.map((o) => o.value), [kindOptions]);
+  const groupValues = useMemo(() => groupOptions.map((o) => o.value), [groupOptions]);
+  const chipOptions = useMemo(
+    () => ({ sets: started, copies: copyNames, rarities, kinds: kindValues, groups: groupValues }),
+    [started.join(','), copyNames.join('\0'), rarities.join('\0'), kindValues.join('\0'), groupValues.join('\0')], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
   const lines = useMemo(() => {
-    const out = filterShoppingLines(all, filters);
+    const out = filterShoppingLines(all, filters, { rarities, kinds: kindValues, groups: groupValues });
     const byPrice = (dir: number) => (a: Line, b: Line) => {
       if (a.slot.price == null || b.slot.price == null) return a.slot.price == null ? (b.slot.price == null ? 0 : 1) : -1;
       return (a.slot.price - b.slot.price) * dir;
@@ -137,12 +145,13 @@ export function ShoppingList() {
     else if (sort === 'number') out.sort((a, b) => byNumber(a, b) || a.setName.localeCompare(b.setName));
     else if (sort === 'qty') out.sort((a, b) => b.qty - a.qty || byPrice(-1)(a, b));
     return out;
-  }, [all, filters]);
+  }, [all, filters, rarities, kindValues, groupValues]);
 
   const { totalQty, total, unpriced } = shoppingTotals(lines);
   const notLoaded = started.filter((id) => !cached[id]);
-  const chips = shoppingActiveChips(filters, { setName });
-  const preferCopies = filters.copies.length ? filters.copies : undefined;
+  const chips = shoppingActiveChips(filters, { setName }, chipOptions);
+  const preferCopies =
+    filters.copies.length && !isAllSelected(filters.copies, copyNames) ? filters.copies : undefined;
 
   const exportCsv = () => {
     const rows: (string | number | null)[][] = [['Set', 'Number', 'Card', 'Variant', 'Rarity', 'Qty needed', 'Copies needing it', 'Price (USD)', 'Line total (USD)', 'TCGplayer', 'eBay']];

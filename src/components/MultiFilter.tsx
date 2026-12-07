@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { clearMulti, isUnrestricted, toggleMulti, type ActiveChip } from '../lib/listFilters';
+import { clearMulti, isAllSelected, isUnrestricted, selectAllMulti, toggleMulti, type ActiveChip } from '../lib/listFilters';
 
 export interface FilterOption {
   value: string;
@@ -14,9 +14,14 @@ interface MultiSelectDimensionProps {
   hint?: string;
 }
 
-/** Checkbox multi-select with All / Clear. Empty selection = no restriction. */
+/**
+ * Checkbox multi-select with All / Clear.
+ * All = every option checked (button active). Clear = none checked (unrestricted list).
+ */
 export function MultiSelectDimension({ label, options, selected, onChange, hint }: MultiSelectDimensionProps) {
-  const unrestricted = isUnrestricted(selected);
+  const optionValues = options.map((o) => o.value);
+  const cleared = isUnrestricted(selected);
+  const allOn = isAllSelected(selected, optionValues);
   if (!options.length) return null;
 
   return (
@@ -24,10 +29,22 @@ export function MultiSelectDimension({ label, options, selected, onChange, hint 
       <legend className="filter-dim-legend">
         <span>{label}</span>
         <span className="filter-dim-actions">
-          <button type="button" className={`btn small ${unrestricted ? 'on' : ''}`} onClick={() => onChange(clearMulti())} aria-pressed={unrestricted}>
+          <button
+            type="button"
+            className={`btn small ${allOn ? 'on' : ''}`}
+            onClick={() => onChange(selectAllMulti(optionValues))}
+            aria-pressed={allOn}
+            title="Select every value in this filter"
+          >
             All
           </button>
-          <button type="button" className="btn small" onClick={() => onChange(clearMulti())} disabled={unrestricted} title="Clear selection (no restriction)">
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => onChange(clearMulti())}
+            disabled={cleared}
+            title="Clear selection (no restriction)"
+          >
             Clear
           </button>
         </span>

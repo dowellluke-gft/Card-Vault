@@ -3,7 +3,7 @@ import { cacheGet, cacheSet } from './cache';
 import { mapPool } from './http';
 import { fillMissingPrices } from './pokemontcg';
 import { buildSlots, sortSlots } from './buildSlots';
-import { isJumboSlot } from '../lib/jumbo';
+import { ensureJumboSlot, isJumboSlot } from '../lib/jumbo';
 import { applyCardArt } from './images';
 import { logoImage, td, withTcgplayerImages } from './tcgdex';
 import { fillFromTcgplayer, priceByProductId } from './tcgplayerPrices';
@@ -18,7 +18,7 @@ import { HttpError } from './http';
  * what lets IndexedDB keep serving a cached set; forgetting to bump leaves browsers on the old
  * pocket list until a manual refresh or the daily price update.
  */
-export const SET_SCHEMA = 15;
+export const SET_SCHEMA = 16;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -80,6 +80,7 @@ async function loadPart(
   );
   const setWide = setWideStamps(cards.filter((c): c is NonNullable<typeof c> => !!c));
   let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet, setWide) : reused.get(briefs[i].id) ?? []));
+  slots = ensureJumboSlot(slots);
   if (!isPromoSet) slots = addMissingReverseHolos(slots);
   // Known scans and stand-in frames first, so a slow card API is not required to show a picture.
   applyCardArt(slots, { pending: false });
@@ -236,7 +237,8 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
     }
     try {
       const card = await td.card(p.cardId);
-      const built = buildSlots(card, true).map(tag);
+      // ensureJumboSlot then re-tag so synthesized jumbo pockets land in Jumbo promos.
+      const built = ensureJumboSlot(buildSlots(card, true)).map(tag);
       applyCardArt(built, { pending: false });
       await fillFromTcgplayer(card.set?.id ?? promoSetId(p.cardId), built);
       await fillMissingPrices(card.set?.id ?? '', card.set?.name ?? list.fromSet, built);

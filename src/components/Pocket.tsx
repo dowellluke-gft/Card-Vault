@@ -76,8 +76,6 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
             draggable={false}
           />
         )}
-        {/* Only when the source art lacks TCGplayer's baked-in OVERSIZE CARD watermark. */}
-        {showOversize && <OversizeBanner />}
       </div>
       {/* Same foil sheen on missing as on partial/owned so art treatment matches. */}
       {isFoil(slot.variantKey) && <div className="foil" aria-hidden />}
@@ -91,6 +89,12 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
               {slot.subset && <span className="vr">{slot.subset}</span>}
             </>
           )}
+        </div>
+      )}
+      {/* Above art/placeholder, below info/price/number chips — only when art lacks the baked-in watermark. */}
+      {showOversize && (
+        <div className="oversize-banner-layer">
+          <OversizeBanner />
         </div>
       )}
       <div className="top-tags">

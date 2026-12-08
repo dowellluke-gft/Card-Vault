@@ -52,10 +52,12 @@ export function parseCardOcr(input: { numberText?: string; nameText?: string; fu
   const nameText = input.nameText ?? '';
   const fullText = input.fullText ?? '';
   const fraction = findFraction(numberText) ?? findFraction(fullText);
+  // Also salvage a lone number from the band when the slash total is washed out by glare.
+  const lone = fraction ? null : findLoneNumber(numberText) ?? findLoneNumber(fullText);
   const name = parseName(nameText) ?? parseName(stripFractions(fullText));
   return {
-    number: fraction?.number ?? null,
-    prefix: fraction?.prefix ?? '',
+    number: fraction?.number ?? lone?.number ?? null,
+    prefix: fraction?.prefix ?? lone?.prefix ?? '',
     total: fraction?.total ?? null,
     name,
     rawNumber: (numberText || fullText).trim(),
@@ -113,6 +115,25 @@ function stripFractions(text: string): string {
   return text.replace(fractionPattern(), ' ');
 }
 
+function findLoneNumber(text: string): { number: number; prefix: string } | null {
+  const hits: { number: number; prefix: string; index: number }[] = [];
+  // Require a real digit in the token so words like "hello" are not read as 11.
+  const re = /([A-Za-z]{0,4})?\s*([0-9OoQDILl|iZzSsGB]*[0-9][0-9OoQDILl|iZzSsGB]*)\b/g;
+  for (const match of text.matchAll(re)) {
+    const token = match[2] ?? '';
+    if (token.length < 2 || token.length > 3) continue;
+    const prefix = cleanPrefix(match[1] ?? '');
+    const number = Number(fixOcrDigits(token));
+    if (!Number.isFinite(number) || number < 1 || number > 400) continue;
+    // Ignore HP-like leftovers that are not collector numbers.
+    if (number >= 40 && number <= 99 && !prefix && !/\//.test(text)) continue;
+    hits.push({ number, prefix, index: match.index ?? 0 });
+  }
+  if (!hits.length) return null;
+  hits.sort((a, b) => a.index - b.index);
+  return hits[hits.length - 1];
+}
+
 export function parseName(text: string): string | null {
   if (!text.trim()) return null;
   let best: string | null = null;
@@ -134,6 +155,26 @@ export function parseName(text: string): string | null {
   return best;
 }
 
+/** True when a cleaned name is plausible English card text, not OCR junk like "SRR". */
+export function isPlausibleCardName(name: string): boolean {
+  const line = name.trim();
+  if (line.length < 3 || line.length > 42) return false;
+  const letters = line.match(/[A-Za-zÀ-ÿ]/g) ?? [];
+  if (letters.length < 3) return false;
+  const compact = letters.join('');
+  const vowels = compact.match(/[aeiouyàèéêëìíîïòóôùú]/gi)?.length ?? 0;
+  // Short all-consonant scraps are almost always glare / set-symbol noise.
+  if (compact.length <= 4 && vowels === 0) return false;
+  if (compact.length <= 3 && vowels < 1) return false;
+  if (/^(.)\1+$/i.test(compact)) return false;
+  // Reject jammed OCR like "rikacnu" / "SJAGeS" that is not mostly lowercase title case.
+  const lower = compact.toLowerCase();
+  if (compact.length >= 6 && vowels / compact.length < 0.25) return false;
+  if (compact.length >= 5 && !/[aeiouy]/i.test(compact.slice(0, 3)) && vowels <= 2) return false;
+  void lower;
+  return true;
+}
+
 function cleanNameLine(raw: string): string | null {
   let line = raw.replace(/[|]/g, 'I');
   line = line.replace(/[^A-Za-zÀ-ÿ'’.&\- ]/g, ' ');
@@ -144,6 +185,7 @@ function cleanNameLine(raw: string): string | null {
   if (line.length < 3 || line.length > 42) return null;
   if (/^(hp|basic|stage|pokemon|pokémon|trainer|energy|ability|attack|weakness|resistance|retreat|illus|illustrator)$/i.test(line))
     return null;
+  if (!isPlausibleCardName(line)) return null;
   return line;
 }
 

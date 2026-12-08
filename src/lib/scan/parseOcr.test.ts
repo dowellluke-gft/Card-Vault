@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fixOcrDigits, parseCardOcr, parseName, parsedFromFields } from './parseOcr';
+import { fixOcrDigits, isPlausibleCardName, parseCardOcr, parseName, parsedFromFields } from './parseOcr';
 
 describe('parseCardOcr', () => {
   it('reads a clean collector number and name', () => {
@@ -75,6 +75,13 @@ describe('parseCardOcr', () => {
     expect(parsed.number).toBeNull();
     expect(parsed.total).toBeNull();
     expect(parsed.name).toBeNull();
+  });
+
+  it('drops OCR garbage like SRR instead of prefilling the name', () => {
+    expect(isPlausibleCardName('SRR')).toBe(false);
+    expect(parseName('SRR')).toBeNull();
+    expect(parseCardOcr({ numberText: '', nameText: 'SRR' }).name).toBeNull();
+    expect(isPlausibleCardName('Pikachu')).toBe(true);
   });
 
   it('rebuilds a parse from the confirm fields', () => {

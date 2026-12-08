@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAME_CROP, NUMBER_CROP, NUMBER_CROP_WIDE, cropPixels } from './crops';
+import { NAME_CROP, NUMBER_CROP, NUMBER_CROP_RIGHT, NUMBER_CROP_WIDE, cropPixels } from './crops';
 
 describe('card crops', () => {
   it('keeps the number crop in the bottom-left and the name crop along the top', () => {
@@ -8,6 +8,7 @@ describe('card crops', () => {
     expect(NUMBER_CROP.x + NUMBER_CROP.w).toBeLessThanOrEqual(1);
     expect(NAME_CROP.y).toBeLessThan(0.1);
     expect(NAME_CROP.y + NAME_CROP.h).toBeLessThan(0.25);
+    expect(NUMBER_CROP_RIGHT.x).toBeGreaterThan(0.3);
   });
 
   it('maps crops into pixel bounds', () => {

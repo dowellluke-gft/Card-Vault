@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useCatalog } from '../lib/useCatalog';
 import { useCachedSets } from '../lib/useSetData';
 import { href } from '../lib/router';
@@ -28,6 +28,7 @@ import {
   SHOPPING_SORT_OPTIONS,
   VARIANT_KINDS,
   cycleShoppingSort,
+  defaultShoppingFilters,
   filterCopiesNeeding,
   filterShoppingLines,
   isAllSelected,
@@ -42,6 +43,7 @@ import {
   slotGroupLabel,
   sortRarities,
   sortShoppingLines,
+  syncMultiSelection,
   variantKind,
   type ShoppingFilterState,
   type ShoppingSortColumn,
@@ -59,6 +61,10 @@ interface Line {
 }
 
 const SESSION_KEY = 'cv.shopping.filters';
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
 
 function SortableTh({
   column,
@@ -172,6 +178,40 @@ export function ShoppingList() {
     [started.join(','), copyNames.join('\0'), rarities.join('\0'), kindValues.join('\0'), groupValues.join('\0')], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  // Default every dimension to All on first load; newly appeared options join as selected.
+  const prevFilterOptions = useRef({
+    sets: [] as string[],
+    copies: [] as string[],
+    rarities: [] as string[],
+    kinds: [] as string[],
+    groups: [] as string[],
+  });
+  useEffect(() => {
+    const prev = prevFilterOptions.current;
+    setFilters((f) => {
+      const sets = started.length ? syncMultiSelection(f.sets, started, prev.sets) : f.sets;
+      const copies = copyNames.length ? syncMultiSelection(f.copies, copyNames, prev.copies) : f.copies;
+      const nextRarities = rarities.length ? syncMultiSelection(f.rarities, rarities, prev.rarities) : f.rarities;
+      const kinds = kindValues.length ? syncMultiSelection(f.kinds, kindValues, prev.kinds) : f.kinds;
+      const groups = groupValues.length ? syncMultiSelection(f.groups, groupValues, prev.groups) : f.groups;
+      if (
+        sameList(sets, f.sets) &&
+        sameList(copies, f.copies) &&
+        sameList(nextRarities, f.rarities) &&
+        sameList(kinds, f.kinds) &&
+        sameList(groups, f.groups)
+      ) {
+        return f;
+      }
+      return { ...f, sets, copies, rarities: nextRarities, kinds, groups };
+    });
+    if (started.length) prev.sets = [...started];
+    if (copyNames.length) prev.copies = [...copyNames];
+    if (rarities.length) prev.rarities = [...rarities];
+    if (kindValues.length) prev.kinds = [...kindValues];
+    if (groupValues.length) prev.groups = [...groupValues];
+  }, [started.join(','), copyNames.join('\0'), rarities.join('\0'), kindValues.join('\0'), groupValues.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const lines = useMemo(() => {
     const out = filterShoppingLines(all, filters, { rarities, kinds: kindValues, groups: groupValues });
     return sortShoppingLines(out, filters.sort);
@@ -279,7 +319,17 @@ export function ShoppingList() {
       <ActiveFilterSummary
         chips={chips}
         onRemove={(chip) => setFilters((f) => removeShoppingChip(f, chip))}
-        onReset={() => setFilters({ ...EMPTY_SHOPPING_FILTERS, sort: filters.sort })}
+        onReset={() => {
+          const next = defaultShoppingFilters(chipOptions, filters.sort);
+          prevFilterOptions.current = {
+            sets: [...chipOptions.sets],
+            copies: [...chipOptions.copies],
+            rarities: [...chipOptions.rarities],
+            kinds: [...chipOptions.kinds],
+            groups: [...chipOptions.groups],
+          };
+          setFilters(next);
+        }}
         countLabel={`${totalQty.toLocaleString()} card${totalQty === 1 ? '' : 's'} shown`}
         totalLabel={money(total)}
       />
@@ -336,17 +386,18 @@ export function ShoppingList() {
             onChange={(rarities) => patch({ rarities })}
           />
           <MultiSelectDimension
-            label="Printing"
+            label="Variant"
             options={kindOptions}
             selected={filters.kinds}
             onChange={(kinds) => patch({ kinds })}
+            hint="Normal, holo, reverse holo, special patterns, 1st Edition, promos…"
           />
           <MultiSelectDimension
             label="Type / group"
             options={groupOptions}
             selected={filters.groups}
             onChange={(groups) => patch({ groups })}
-            hint="Main set, Classic Collection, promos, energies, variants…"
+            hint="Main set, Classic Collection, promos, energies…"
           />
           <label className="row small filter-max-price" style={{ gap: 6 }}>
             Max price $

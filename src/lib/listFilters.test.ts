@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Slot } from '../data/types';
 import {
   ALL_SENTINEL,
+  CLEARED_SENTINEL,
   EMPTY_SHOPPING_FILTERS,
   SHOPPING_SORT_DEFAULT,
   chipsForDimension,
@@ -10,9 +11,11 @@ import {
   compareNullableNumber,
   compareShoppingLines,
   cycleShoppingSort,
+  defaultShoppingFilters,
   filterCopiesNeeding,
   filterShoppingLines,
   isAllSelected,
+  isCleared,
   isUnrestricted,
   lineTotalValue,
   matchesMulti,
@@ -28,6 +31,7 @@ import {
   slotGroupLabel,
   sortRarities,
   sortShoppingLines,
+  syncMultiSelection,
   toggleMulti,
   variantKind,
   type SortableShoppingLine,
@@ -45,18 +49,21 @@ const slot = (partial: Partial<Slot> & Pick<Slot, 'key' | 'localId' | 'name' | '
 describe('matchesMulti / All / Clear', () => {
   const options = ['a', 'b', 'c'];
 
-  it('treats empty selection (Clear) as unrestricted', () => {
+  it('treats empty and explicit Clear as unrestricted', () => {
     expect(isUnrestricted([])).toBe(true);
+    expect(isCleared(clearMulti())).toBe(true);
+    expect(isUnrestricted(clearMulti())).toBe(true);
     expect(matchesMulti([], 'Illustration Rare')).toBe(true);
+    expect(matchesMulti(clearMulti(), 'Illustration Rare')).toBe(true);
     expect(matchesMulti(['Illustration Rare', 'Special Illustration Rare'], 'Illustration Rare')).toBe(true);
     expect(matchesMulti(['Illustration Rare'], 'Ultra Rare')).toBe(false);
   });
 
-  it('All selects every option; Clear empties', () => {
+  it('All selects every option; Clear uses a sentinel', () => {
     expect(selectAllMulti(options)).toEqual(['a', 'b', 'c']);
     expect(isAllSelected(selectAllMulti(options), options)).toBe(true);
-    expect(clearMulti()).toEqual([]);
-    expect(isAllSelected([], options)).toBe(false);
+    expect(clearMulti()).toEqual([CLEARED_SENTINEL]);
+    expect(isAllSelected(clearMulti(), options)).toBe(false);
   });
 
   it('explicit All (every option) is unrestricted for matching', () => {
@@ -71,9 +78,114 @@ describe('matchesMulti / All / Clear', () => {
     expect(isAllSelected(toggleMulti(all, 'b'), options)).toBe(false);
   });
 
+  it('toggling from Clear starts a fresh partial selection', () => {
+    expect(toggleMulti(clearMulti(), 'b')).toEqual(['b']);
+    expect(toggleMulti([], 'a')).toEqual(['a']);
+  });
+
+  it('toggling off the last value becomes explicit Clear', () => {
+    expect(toggleMulti(['a'], 'a')).toEqual([CLEARED_SENTINEL]);
+  });
+
   it('prunes stale values without collapsing All to Clear', () => {
     expect(pruneMulti(['a', 'b', 'c'], ['a', 'b'])).toEqual(['a', 'b']);
     expect(pruneMulti([], ['a', 'b'])).toEqual([]);
+    expect(pruneMulti(clearMulti(), ['a', 'b'])).toEqual([CLEARED_SENTINEL]);
+  });
+});
+
+describe('syncMultiSelection + defaultShoppingFilters', () => {
+  it('defaults empty selection to All whenever options exist (incl. after Strict double-effect)', () => {
+    expect(syncMultiSelection([], ['a', 'b', 'c'], [])).toEqual(['a', 'b', 'c']);
+    expect(syncMultiSelection([], ['normal', 'holo', 'reverse'], [])).toEqual(['normal', 'holo', 'reverse']);
+    // Same empty input after previousOptions already advanced must still become All
+    expect(syncMultiSelection([], ['a', 'b', 'c'], ['a', 'b', 'c'])).toEqual(['a', 'b', 'c']);
+  });
+
+  it('keeps explicit Clear across option changes', () => {
+    expect(syncMultiSelection(clearMulti(), ['a', 'b', 'c'], ['a', 'b'])).toEqual([CLEARED_SENTINEL]);
+    expect(syncMultiSelection(clearMulti(), ['a', 'b', 'c', 'd'], ['a', 'b', 'c'])).toEqual([CLEARED_SENTINEL]);
+  });
+
+  it('adds newly appeared options as selected without restoring deselected ones', () => {
+    // User had All of a,b then deselected b → [a]; c appears → [a, c]
+    expect(syncMultiSelection(['a'], ['a', 'b', 'c'], ['a', 'b'])).toEqual(['a', 'c']);
+    // User had All → new option joins All
+    expect(syncMultiSelection(['a', 'b'], ['a', 'b', 'c'], ['a', 'b'])).toEqual(['a', 'b', 'c']);
+  });
+
+  it('prunes removed options and leaves a stable partial selection alone', () => {
+    expect(syncMultiSelection(['a', 'gone'], ['a', 'b'], ['a', 'gone', 'b'])).toEqual(['a']);
+    expect(syncMultiSelection(['a', 'b'], ['a', 'b'], ['a', 'b'])).toEqual(['a', 'b']);
+  });
+
+  it('restores a session partial on first observation without forcing All', () => {
+    expect(syncMultiSelection(['b'], ['a', 'b', 'c'], [])).toEqual(['b']);
+  });
+
+  it('defaultShoppingFilters selects every option in every dimension', () => {
+    const options = {
+      sets: ['30th', 'me'],
+      copies: ['Copy 1', 'Copy 2'],
+      rarities: ['Common', 'Rare'],
+      kinds: ['normal', 'holo', 'reverse'],
+      groups: ['main', 'subset:Classic Collection'],
+    };
+    const d = defaultShoppingFilters(options, 'price-asc');
+    expect(d.sets).toEqual(options.sets);
+    expect(d.copies).toEqual(options.copies);
+    expect(d.rarities).toEqual(options.rarities);
+    expect(d.kinds).toEqual(options.kinds);
+    expect(d.groups).toEqual(options.groups);
+    expect(d.maxPrice).toBe('');
+    expect(d.q).toBe('');
+    expect(d.sort).toBe('price-asc');
+    expect(isAllSelected(d.kinds, options.kinds)).toBe(true);
+  });
+
+  it('explicit All still includes lines with missing rarity/variant like unrestricted', () => {
+    const lines = [
+      {
+        setId: 's',
+        copies: ['Copy 1'],
+        qty: 1,
+        slot: slot({
+          key: '1|n',
+          localId: '1',
+          name: 'Missing rarity',
+          variantKey: 'normal',
+          variantLabel: 'Normal',
+          rarity: '',
+        }),
+      },
+      {
+        setId: 's',
+        copies: ['Copy 1'],
+        qty: 1,
+        slot: slot({
+          key: '2|n',
+          localId: '2',
+          name: 'Has rarity',
+          variantKey: 'holo',
+          variantLabel: 'Holo',
+          rarity: 'Rare',
+        }),
+      },
+    ];
+    const rarities = ['Rare'];
+    const kinds = ['normal', 'holo'];
+    const allSelected = filterShoppingLines(
+      lines,
+      { rarities: ['Rare'], kinds: ['normal', 'holo'], groups: [], q: '', maxPrice: '' },
+      { rarities, kinds, groups: [] },
+    );
+    const unrestricted = filterShoppingLines(
+      lines,
+      { rarities: [], kinds: [], groups: [], q: '', maxPrice: '' },
+      { rarities, kinds, groups: [] },
+    );
+    expect(allSelected.map((l) => l.slot.name)).toEqual(unrestricted.map((l) => l.slot.name));
+    expect(allSelected.map((l) => l.slot.name)).toEqual(['Missing rarity', 'Has rarity']);
   });
 });
 
@@ -243,7 +355,7 @@ describe('totals and active chips', () => {
       '“mew”',
     ]);
     const withoutCopy = removeShoppingChip(filters, chips[1]);
-    expect(withoutCopy.copies).toEqual([]);
+    expect(withoutCopy.copies).toEqual([CLEARED_SENTINEL]);
     expect(removeShoppingChip(filters, chips.find((c) => c.dimension === 'maxPrice')!).maxPrice).toBe('');
   });
 
@@ -269,7 +381,7 @@ describe('totals and active chips', () => {
       },
     );
     expect(chips.map((c) => c.label)).toEqual(['All copies', 'All rarities']);
-    expect(removeShoppingChip(filters, chips[0]).copies).toEqual([]);
+    expect(removeShoppingChip(filters, chips[0]).copies).toEqual([CLEARED_SENTINEL]);
   });
 
   it('sorts rarities by rank', () => {

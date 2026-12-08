@@ -44,6 +44,8 @@ export interface TdSet extends TdSetBrief {
   releaseDate?: string;
   serie: { id: string; name: string };
   cards: TdCardBrief[];
+  /** Printed set code on the card (SVI, PAL, MEP…). */
+  abbreviation?: { official?: string; pokemonTcgOnline?: string };
 }
 
 export interface TdCard extends TdCardBrief {

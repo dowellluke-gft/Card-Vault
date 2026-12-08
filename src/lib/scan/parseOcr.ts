@@ -1,14 +1,22 @@
-// Turn raw OCR text from a card photo into a collector number, set size, and name.
-// The number crop is noisy (0/O, 1/I), so digit fixes apply only to the fraction.
+// Turn raw OCR text from a card photo into a collector number, set size, name,
+// set code, and regulation mark. Layout cue: name top-left; number / set meta bottom-left.
+
+import { isPlausibleSetCode, isPromoSetCode, SET_CODE_TO_ID } from './setCodes';
 
 export interface ParsedCardText {
-  /** Numeric collector number, leading zeros removed. Null when no fraction was found. */
+  /** Numeric collector number, leading zeros removed. Null when none found. */
   number: number | null;
-  /** Letters in front of the number, such as TG or SV. Empty when there is no prefix. */
+  /** Letters glued to the number itself (TG11, GG14). Empty when plain. */
   prefix: string;
-  /** Printed set size after the slash (the official count, not secrets). */
+  /** Printed set size after the slash (official count). Null for promos. */
   total: number | null;
   name: string | null;
+  /** Printed set code near the number (SVI, PAL, MEP, SVP…). */
+  setCode: string;
+  /** Regulation mark letter near the number (D–I…). */
+  regulationMark: string;
+  /** True when the read looks like a promo (SVP 044 / SWSH123) with no /total. */
+  isPromo: boolean;
   rawNumber: string;
   rawName: string;
 }
@@ -31,7 +39,7 @@ const DIGIT_FIX: Record<string, string> = {
 };
 
 /** Prefixes OCR often invents from nearby words ("No.", "HP"). */
-const IGNORE_PREFIX = new Set(['NO', 'HP', 'LV', 'N', 'ILLUS', 'ILL']);
+const IGNORE_PREFIX = new Set(['NO', 'HP', 'LV', 'N', 'ILLUS', 'ILL', 'EN', 'PT', 'DE', 'FR', 'IT', 'ES', 'JP']);
 
 /**
  * Real collector-number letter prefixes (TG11, GG14, …). Longer OCR soup like
@@ -59,6 +67,12 @@ const KNOWN_NUMBER_PREFIX = new Set([
   'AR',
   'ASR',
   'SIR',
+  'SWSH',
+  'SVP',
+  'SMP',
+  'XYP',
+  'BWP',
+  'MEP',
 ]);
 
 const FRACTION_SOURCE =
@@ -71,6 +85,10 @@ function fractionPattern() {
 const STAGE =
   /^(?:basic|stage\s*[12]|stage1|stage2|item|supporter|stadium|tool|special\s+energy|pok[eé]mon tool)\b[\s.:-]*/i;
 
+/** Promo formats: SVP 044, SVP044, SWSH123, MEP EN 093. */
+const PROMO_PATTERN =
+  /\b(SVP|SWSH|SMP|XYP|BWP|MEP|DPP|HGSS|SM|XY|BW|DP)\s*(?:EN|PT|DE|FR|IT|ES)?\s*([0-9OoQDILl|iZzSsGB]{2,4})\b/gi;
+
 export function fixOcrDigits(raw: string): string {
   return raw.replace(/[OoQDILl|iZzSsGB]/g, (ch) => DIGIT_FIX[ch] ?? ch);
 }
@@ -79,16 +97,26 @@ export function parseCardOcr(input: { numberText?: string; nameText?: string; fu
   const numberText = input.numberText ?? '';
   const nameText = input.nameText ?? '';
   const fullText = input.fullText ?? '';
+  const band = numberText || fullText;
+
   const fraction = findFraction(numberText) ?? findFraction(fullText);
-  // Also salvage a lone number from the band when the slash total is washed out by glare.
-  const lone = fraction ? null : findLoneNumber(numberText) ?? findLoneNumber(fullText);
-  const name = parseName(nameText) ?? parseName(stripFractions(fullText));
+  const promo = fraction ? null : findPromoNumber(numberText) ?? findPromoNumber(fullText);
+  const lone = fraction || promo ? null : findLoneNumber(numberText) ?? findLoneNumber(fullText);
+  const meta = findSetMeta(band) ?? findSetMeta(fullText);
+  const name = parseName(nameText) ?? parseName(stripKnownNumbers(fullText));
+
+  const setCode = meta.setCode || promo?.setCode || '';
+  const isPromo = !!(promo || (setCode && isPromoSetCode(setCode) && !fraction));
+
   return {
-    number: fraction?.number ?? lone?.number ?? null,
-    prefix: fraction?.prefix ?? lone?.prefix ?? '',
+    number: fraction?.number ?? promo?.number ?? lone?.number ?? null,
+    prefix: fraction?.prefix ?? (promo ? '' : lone?.prefix ?? ''),
     total: fraction?.total ?? null,
     name,
-    rawNumber: (numberText || fullText).trim(),
+    setCode,
+    regulationMark: meta.regulationMark,
+    isPromo,
+    rawNumber: band.trim(),
     rawName: nameText.trim(),
   };
 }
@@ -131,6 +159,52 @@ function findFraction(text: string): FractionHit | null {
   return hits[hits.length - 1];
 }
 
+/** SVP 044 / SWSH123 / MEP 093 — promos print a prefix + number with no slash total. */
+export function findPromoNumber(text: string): { number: number; setCode: string; index: number } | null {
+  if (!text.trim()) return null;
+  const hits: { number: number; setCode: string; index: number }[] = [];
+  for (const match of text.matchAll(PROMO_PATTERN)) {
+    const setCode = (match[1] ?? '').toUpperCase();
+    const digits = fixOcrDigits(match[2] ?? '');
+    if (!/^\d+$/.test(digits)) continue;
+    const number = Number(digits);
+    if (!Number.isFinite(number) || number < 1 || number > 999) continue;
+    // SWSH without enough digits is usually a set-code OCR scrap, not SWSH001.
+    if (setCode === 'SWSH' && digits.length < 3) continue;
+    if ((setCode === 'SM' || setCode === 'XY' || setCode === 'BW' || setCode === 'DP') && digits.length < 2) continue;
+    hits.push({ number, setCode, index: match.index ?? 0 });
+  }
+  if (!hits.length) return null;
+  hits.sort((a, b) => a.index - b.index);
+  return hits[hits.length - 1];
+}
+
+/** Pull set code (SVI/MEP) and regulation mark (G) from the bottom strip text. */
+export function findSetMeta(text: string): { setCode: string; regulationMark: string } {
+  if (!text.trim()) return { setCode: '', regulationMark: '' };
+  const upper = text.toUpperCase().replace(/[^A-Z0-9/\s]/g, ' ');
+  let setCode = '';
+  let regulationMark = '';
+
+  // Prefer known catalog codes; also accept well-formed unknowns.
+  const tokens = upper.match(/[A-Z]{2,5}|\d{1,2}[A-Z]/g) ?? [];
+  for (const token of tokens) {
+    if (IGNORE_PREFIX.has(token)) continue;
+    if (SET_CODE_TO_ID[token] || isPlausibleSetCode(token)) {
+      // Skip language tags that sit next to the code ("MEP EN").
+      if (token === 'EN' || token === 'PT') continue;
+      // Prefer longer / known codes over short TG-style number prefixes when both appear.
+      if (!setCode || SET_CODE_TO_ID[token] || token.length >= setCode.length) setCode = token;
+    }
+  }
+
+  // Regulation mark: a lone letter D–I (modern) near the end of the strip.
+  const reg = upper.match(/\b([D-I])\b(?:\s*(?:EN|PT|DE|FR))?/);
+  if (reg) regulationMark = reg[1];
+
+  return { setCode, regulationMark };
+}
+
 function cleanPrefix(raw: string): string {
   const prefix = raw.toUpperCase().replace(/[^A-Z]/g, '');
   if (!prefix || IGNORE_PREFIX.has(prefix)) return '';
@@ -156,18 +230,20 @@ export function isKnownNumberPrefix(prefix: string): boolean {
 export function isPlausibleCollectorField(value: string): boolean {
   const raw = value.trim();
   if (!raw) return false;
-  const match = raw.match(/^([A-Za-z]{0,4})?\s*([0-9OoQDILl|iZzSsGB]{1,3})$/);
+  if (findPromoNumber(raw)) return true;
+  const match = raw.match(/^([A-Za-z]{0,5})?\s*([0-9OoQDILl|iZzSsGB]{1,4})$/);
   if (!match) return false;
   const prefixRaw = (match[1] ?? '').toUpperCase().replace(/[^A-Z]/g, '');
-  if (prefixRaw && !isKnownNumberPrefix(prefixRaw)) return false;
+  // Only known number prefixes or catalog set codes — not OCR soup like REAT.
+  if (prefixRaw && !isKnownNumberPrefix(prefixRaw) && !(prefixRaw in SET_CODE_TO_ID)) return false;
   const digits = fixOcrDigits(match[2] ?? '');
-  if (!/^\d{1,3}$/.test(digits)) return false;
+  if (!/^\d{1,4}$/.test(digits)) return false;
   const n = Number(digits);
-  return Number.isFinite(n) && n >= 1 && n <= 400;
+  return Number.isFinite(n) && n >= 1 && n <= 999;
 }
 
-function stripFractions(text: string): string {
-  return text.replace(fractionPattern(), ' ');
+function stripKnownNumbers(text: string): string {
+  return text.replace(fractionPattern(), ' ').replace(PROMO_PATTERN, ' ');
 }
 
 function findLoneNumber(text: string): { number: number; prefix: string } | null {
@@ -195,6 +271,7 @@ function findLoneNumber(text: string): { number: number; prefix: string } | null
   hits.sort((a, b) => a.index - b.index);
   return hits[hits.length - 1];
 }
+
 export function parseName(text: string): string | null {
   if (!text.trim()) return null;
   let best: string | null = null;

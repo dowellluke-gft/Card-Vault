@@ -1,30 +1,55 @@
-// Fetch the small card index for sets whose printed size matches the photo, then the
-// printings for the card the user confirms. Uses the same TCGdex catalog the app already has.
+// Fetch candidates by set total / set code / name, expand to catalog printings,
+// and rank with art + set-symbol cues. Confirm UI always picks the printing.
+
 import { buildSlots } from '../../data/buildSlots';
 import { mapPool } from '../../data/http';
 import { cardImage, td } from '../../data/tcgdex';
 import type { SetSummary, Slot } from '../../data/types';
 import { getRemembered } from '../useSetData';
 import { artSignatureFromUrl, artSimilarity } from './artHash';
-import type { MatchCard, RankedMatch } from './match';
-import { nameSimilarity, rankMatches } from './match';
+import type { MatchCard, MatchConfidence, RankedMatch } from './match';
+import { nameSimilarity, needsPrintingPicker, rankMatches } from './match';
 import { searchCardsByName } from './nameSearch';
 import type { ParsedCardText } from './parseOcr';
+import { printCuesFromCanvas, setSymbolSignatureFromCanvas, setSymbolSignatureFromUrl, symbolSimilarity, variantCueScore } from './printCues';
+import { setIdsForCode } from './setCodes';
 
 const MAX_SETS = 24;
-/** How many catalog thumbs to hash when ranking by artwork (lazy + cached). */
 const ART_CANDIDATE_LIMIT = 18;
+const PRINTING_CARD_LIMIT = 5;
 
-/** Sets that print this total. Started binders are searched first. */
+/** Sets that match printed total and/or set code. Started binders first. */
 export function candidateSets(sets: SetSummary[], parsed: ParsedCardText, startedIds?: ReadonlySet<string>): SetSummary[] {
-  if (parsed.total == null) return [];
-  const official = sets.filter((s) => s.official === parsed.total);
-  const pool = official.length ? official : sets.filter((s) => s.total === parsed.total);
+  const codeIds = parsed.setCode ? new Set(setIdsForCode(parsed.setCode)) : null;
+  let pool: SetSummary[] = [];
+
+  if (codeIds && codeIds.size) {
+    pool = sets.filter((s) => codeIds.has(s.id));
+  }
+  if (parsed.total != null) {
+    const byTotal = sets.filter((s) => s.official === parsed.total || s.total === parsed.total);
+    if (pool.length) {
+      // Prefer intersection; keep code-only hits when total OCR is wrong.
+      const both = pool.filter((s) => s.official === parsed.total || s.total === parsed.total);
+      pool = both.length ? both : [...pool, ...byTotal.filter((s) => !pool.some((p) => p.id === s.id))];
+    } else {
+      const official = byTotal.filter((s) => s.official === parsed.total);
+      pool = official.length ? official : byTotal;
+    }
+  }
+  if (!pool.length && parsed.isPromo) {
+    pool = sets.filter((s) => s.isPromoSet);
+  }
+  if (!pool.length) return [];
+
   return [...pool]
     .sort((a, b) => {
       const aStarted = startedIds?.has(a.id) ? 0 : 1;
       const bStarted = startedIds?.has(b.id) ? 0 : 1;
       if (aStarted !== bStarted) return aStarted - bStarted;
+      const aCode = codeIds?.has(a.id) ? 0 : 1;
+      const bCode = codeIds?.has(b.id) ? 0 : 1;
+      if (aCode !== bCode) return aCode - bCode;
       return b.order - a.order;
     })
     .slice(0, MAX_SETS);
@@ -35,27 +60,37 @@ export async function lookupCandidates(
   parsed: ParsedCardText,
   startedIds?: ReadonlySet<string>,
 ): Promise<MatchCard[]> {
-  const byTotal = parsed.total != null ? await loadByTotal(sets, parsed, startedIds) : [];
+  const bySet =
+    parsed.total != null || parsed.setCode || parsed.isPromo ? await loadBySetHints(sets, parsed, startedIds) : [];
   if (parsed.name && parsed.name.trim().length >= 2) {
-    const named = await searchCardsByName(parsed.name, byTotal, 40);
+    const named = await searchCardsByName(parsed.name, bySet, 40);
     const enriched = named.map((hit) => enrichSet(hit.card, sets));
-    if (parsed.total != null) {
-      // Prefer cards that also match the printed size when we have one.
-      const matchedTotal = enriched.filter((c) => c.official === parsed.total || c.total === parsed.total);
-      if (matchedTotal.length) return uniqueCards([...matchedTotal, ...byTotal, ...enriched]);
+    if (parsed.total != null || parsed.setCode) {
+      const matched = enriched.filter((c) => {
+        if (parsed.total != null && (c.official === parsed.total || c.total === parsed.total)) return true;
+        if (parsed.setCode && setIdsForCode(parsed.setCode).includes(c.setId)) return true;
+        return false;
+      });
+      if (matched.length) return uniqueCards([...matched, ...bySet, ...enriched]);
     }
-    return uniqueCards([...enriched, ...byTotal]);
+    return uniqueCards([...enriched, ...bySet]);
   }
-  return byTotal;
+  return bySet;
 }
 
-/** Rank OCR/total matches, and if those are empty fall back to raw name-search hits. */
+export interface LookupRankedResult {
+  matches: RankedMatch[];
+  confidence: MatchConfidence;
+  needsPicker: boolean;
+}
+
+/** Rank OCR/total/set-code matches, expand top cards into printings, blend art + symbol. */
 export async function lookupRanked(
   sets: SetSummary[],
   parsed: ParsedCardText,
   startedIds?: ReadonlySet<string>,
   artCanvas?: HTMLCanvasElement | null,
-): Promise<{ matches: RankedMatch[]; confidence: ReturnType<typeof rankMatches>['confidence'] }> {
+): Promise<LookupRankedResult> {
   const cards = await lookupCandidates(sets, parsed, startedIds);
   let ranked = await rankWithOptionalArt(parsed, cards, artCanvas);
   if (ranked.matches.length === 0 && parsed.name && parsed.name.trim().length >= 2) {
@@ -67,22 +102,35 @@ export async function lookupRanked(
         nameScore: hit.score,
         numberMatch: false,
         totalMatch: false,
+        setMatch: false,
+        nameMatch: hit.score >= 0.72,
+        symbolMatch: false,
       })),
       confidence: named[0]?.score >= 0.85 ? 'medium' : 'low',
     };
     ranked = await rankWithOptionalArt(parsed, ranked.matches.map((m) => m.card), artCanvas, ranked.matches);
   }
-  return ranked;
+
+  const withPrintings = await expandToPrintings(ranked.matches, parsed, artCanvas, sets);
+  const confidence = confidenceFrom(withPrintings);
+  return {
+    matches: withPrintings.slice(0, 5),
+    confidence,
+    needsPicker: needsPrintingPicker(withPrintings.slice(0, 5), confidence),
+  };
 }
 
-async function loadByTotal(sets: SetSummary[], parsed: ParsedCardText, startedIds?: ReadonlySet<string>) {
+async function loadBySetHints(sets: SetSummary[], parsed: ParsedCardText, startedIds?: ReadonlySet<string>) {
   const pool = candidateSets(sets, parsed, startedIds);
   const cards: MatchCard[] = [];
   const need: SetSummary[] = [];
   for (const summary of pool) {
     const remembered = getRemembered(summary.id);
-    if (remembered) cards.push(...cardsFromSlots(remembered.id, remembered.name, remembered.official, remembered.total, remembered.slots));
-    else need.push(summary);
+    if (remembered) {
+      cards.push(
+        ...cardsFromSlots(remembered.id, remembered.name, remembered.official, remembered.total, remembered.slots, summary),
+      );
+    } else need.push(summary);
   }
   const loaded = await mapPool(need, 4, async (summary) => {
     try {
@@ -94,6 +142,7 @@ async function loadByTotal(sets: SetSummary[], parsed: ParsedCardText, startedId
   for (const set of loaded) {
     if (!set) continue;
     const summary = need.find((s) => s.id === set.id);
+    const abbreviation = set.abbreviation?.official ?? summary?.id;
     cards.push(
       ...set.cards.map((c) => ({
         setId: set.id,
@@ -104,6 +153,9 @@ async function loadByTotal(sets: SetSummary[], parsed: ParsedCardText, startedId
         localId: c.localId,
         name: c.name,
         image: c.image ? cardImage(c.image, 'low') : undefined,
+        setSymbol: summary?.symbol,
+        abbreviation: typeof abbreviation === 'string' ? abbreviation : undefined,
+        isPromoSet: summary?.isPromoSet,
       })),
     );
   }
@@ -118,6 +170,8 @@ function enrichSet(card: MatchCard, sets: SetSummary[]): MatchCard {
     setName: summary.name,
     official: summary.official || card.official,
     total: summary.total || card.total,
+    setSymbol: card.setSymbol ?? summary.symbol,
+    isPromoSet: card.isPromoSet ?? summary.isPromoSet,
   };
 }
 
@@ -132,7 +186,14 @@ function uniqueCards(cards: MatchCard[]): MatchCard[] {
   return out;
 }
 
-function cardsFromSlots(setId: string, setName: string, official: number, total: number, slots: Slot[]): MatchCard[] {
+function cardsFromSlots(
+  setId: string,
+  setName: string,
+  official: number,
+  total: number,
+  slots: Slot[],
+  summary?: SetSummary,
+): MatchCard[] {
   const seen = new Set<string>();
   const out: MatchCard[] = [];
   for (const slot of slots) {
@@ -147,6 +208,8 @@ function cardsFromSlots(setId: string, setName: string, official: number, total:
       localId: slot.localId,
       name: slot.name,
       image: slot.image,
+      setSymbol: summary?.symbol,
+      isPromoSet: summary?.isPromoSet,
     });
   }
   return out;
@@ -158,87 +221,150 @@ export async function loadCardVariants(cardId: string, isPromoSet: boolean): Pro
 }
 
 /**
- * Rank OCR / name matches, then blend in perceptual art similarity against catalog
- * thumbnails (lazy-loaded, cached). Returns the top 5 for tap-to-confirm.
+ * Rank OCR / name matches, then blend in perceptual art similarity and set-symbol
+ * hashes against catalog assets (lazy-loaded, cached).
  */
 export async function rankWithOptionalArt(
   parsed: ParsedCardText,
   cards: MatchCard[],
   artCanvas?: HTMLCanvasElement | null,
   preRanked?: RankedMatch[],
-): Promise<{ matches: RankedMatch[]; confidence: ReturnType<typeof rankMatches>['confidence'] }> {
+): Promise<{ matches: RankedMatch[]; confidence: MatchConfidence }> {
   const ranked = preRanked
     ? { matches: [...preRanked], confidence: confidenceFrom(preRanked) }
     : rankMatches(parsed, cards);
-  if (!artCanvas) return { matches: ranked.matches.slice(0, 5), confidence: ranked.confidence };
+  if (!artCanvas) return { matches: ranked.matches.slice(0, 8), confidence: ranked.confidence };
 
   try {
     const { artSignatureFromCanvas } = await import('./artHash');
     const probe = artSignatureFromCanvas(artCanvas);
-    // Prefer already-ranked rows; fill from the wider candidate pool for name+art search.
-    const pool = uniqueById([
-      ...ranked.matches.map((m) => m.card),
-      ...cards.filter((c) => c.image),
-    ]).slice(0, ART_CANDIDATE_LIMIT);
+    const symbolProbe = setSymbolSignatureFromCanvas(artCanvas);
+    const pool = uniqueById([...ranked.matches.map((m) => m.card), ...cards.filter((c) => c.image)]).slice(
+      0,
+      ART_CANDIDATE_LIMIT,
+    );
 
     const scored = await mapPool(pool, 4, async (card) => {
       const prior = ranked.matches.find((m) => m.card.cardId === card.cardId);
-      if (!card.image) {
-        return {
-          card,
-          nameScore: prior?.nameScore ?? 0,
-          art: 0,
-          numberMatch: prior?.numberMatch ?? false,
-          totalMatch: prior?.totalMatch ?? false,
-          base: prior?.score ?? 0,
-        };
+      let art = 0;
+      let symbol = 0;
+      if (card.image) {
+        const sig = await artSignatureFromUrl(card.image);
+        art = sig ? artSimilarity(probe, sig) : 0;
       }
-      const sig = await artSignatureFromUrl(card.image);
-      const art = sig ? artSimilarity(probe, sig) : 0;
+      if (card.setSymbol) {
+        const sym = await setSymbolSignatureFromUrl(card.setSymbol);
+        symbol = sym ? symbolSimilarity(symbolProbe, sym) : 0;
+      }
       return {
         card,
         nameScore: prior?.nameScore ?? nameHint(parsed.name, card.name),
         art,
+        symbol,
         numberMatch: prior?.numberMatch ?? false,
         totalMatch: prior?.totalMatch ?? false,
+        setMatch: prior?.setMatch ?? false,
+        nameMatch: prior?.nameMatch ?? false,
         base: prior?.score ?? 0,
       };
     });
 
     const blended: RankedMatch[] = scored.map((row) => {
-      // Name typeahead ("Pika") + visual similarity; OCR number stays a soft bonus only.
-      const nameWeight = parsed.name && parsed.name.trim().length >= 2 && parsed.total == null ? 0.42 : 0.35;
-      const artWeight = parsed.name && parsed.name.trim().length >= 2 && parsed.total == null ? 0.48 : 0.35;
-      let score = row.base > 0 ? row.base * 0.55 : 0;
+      const nameWeight = parsed.name && parsed.name.trim().length >= 2 && parsed.total == null ? 0.38 : 0.32;
+      const artWeight = 0.28;
+      const symbolWeight = 0.22;
+      let score = row.base > 0 ? row.base * 0.5 : 0;
       score += row.nameScore * nameWeight;
       score += row.art * artWeight;
-      if (row.numberMatch) score += 0.08;
-      if (row.totalMatch) score += 0.06;
-      if (row.art >= 0.7 && row.nameScore >= 0.45) score += 0.06;
+      score += row.symbol * symbolWeight;
+      if (row.numberMatch) score += 0.06;
+      if (row.totalMatch) score += 0.05;
+      if (row.setMatch) score += 0.06;
+      if (row.symbol >= 0.7) score += 0.08;
+      if (row.art >= 0.7 && row.nameScore >= 0.45) score += 0.05;
+      const symbolMatch = row.symbol >= 0.62;
       return {
         card: row.card,
         score: round(Math.max(0, Math.min(1, score))),
         nameScore: round(row.nameScore),
         artScore: round(row.art),
+        symbolScore: round(row.symbol),
         numberMatch: row.numberMatch,
         totalMatch: row.totalMatch,
+        setMatch: row.setMatch || symbolMatch,
+        nameMatch: row.nameMatch || row.nameScore >= 0.72,
+        symbolMatch,
       };
     });
 
     blended.sort(
       (a, b) =>
         b.score - a.score ||
+        (b.symbolScore ?? 0) - (a.symbolScore ?? 0) ||
         (b.artScore ?? 0) - (a.artScore ?? 0) ||
         b.nameScore - a.nameScore ||
         a.card.setName.localeCompare(b.card.setName),
     );
-    const matches = blended.filter((m) => m.score >= 0.28 || (m.artScore ?? 0) >= 0.55 || m.nameScore >= 0.55).slice(0, 5);
-    // If filters emptied a weak list, still show the top visual/name rows.
-    const final = matches.length ? matches : blended.slice(0, 5);
+    const matches = blended
+      .filter((m) => m.score >= 0.28 || (m.artScore ?? 0) >= 0.55 || (m.symbolScore ?? 0) >= 0.6 || m.nameScore >= 0.55)
+      .slice(0, 8);
+    const final = matches.length ? matches : blended.slice(0, 8);
     return { matches: final, confidence: confidenceFrom(final) };
   } catch {
-    return { matches: ranked.matches.slice(0, 5), confidence: ranked.confidence };
+    return { matches: ranked.matches.slice(0, 8), confidence: ranked.confidence };
   }
+}
+
+/** Expand top card hits into specific catalog printings (Holo / Reverse / Promo…). */
+async function expandToPrintings(
+  matches: RankedMatch[],
+  parsed: ParsedCardText,
+  artCanvas: HTMLCanvasElement | null | undefined,
+  sets: SetSummary[],
+): Promise<RankedMatch[]> {
+  if (!matches.length) return [];
+  const cues = artCanvas ? printCuesFromCanvas(artCanvas) : null;
+  const topCards = uniqueById(matches.map((m) => m.card)).slice(0, PRINTING_CARD_LIMIT);
+
+  const expanded = await mapPool(topCards, 3, async (card) => {
+    const prior = matches.find((m) => m.card.cardId === card.cardId)!;
+    const promo = sets.find((s) => s.id === card.setId)?.isPromoSet ?? card.isPromoSet ?? false;
+    try {
+      const slots = await loadCardVariants(card.cardId, promo);
+      if (!slots.length) return [{ ...prior, printing: undefined }];
+      return slots.map((slot) => {
+        const cue = variantCueScore(slot.variantKey, slot.variantLabel, cues, parsed.isPromo);
+        return {
+          ...prior,
+          card: {
+            ...card,
+            image: slot.image ?? card.image,
+          },
+          score: round(Math.max(0, Math.min(1, prior.score + cue))),
+          printing: {
+            slotKey: slot.key,
+            variantKey: slot.variantKey,
+            variantLabel: slot.variantLabel,
+            image: slot.image,
+            promo: slot.promo,
+          },
+        } satisfies RankedMatch;
+      });
+    } catch {
+      return [{ ...prior }];
+    }
+  });
+
+  const flat = expanded.flat();
+  // Group: keep best printings overall, preferring diversity of cards then variants.
+  flat.sort(
+    (a, b) =>
+      b.score - a.score ||
+      (b.symbolScore ?? 0) - (a.symbolScore ?? 0) ||
+      a.card.setName.localeCompare(b.card.setName) ||
+      (a.printing?.variantLabel ?? '').localeCompare(b.printing?.variantLabel ?? ''),
+  );
+  return flat;
 }
 
 function nameHint(read: string | null | undefined, cardName: string) {
@@ -257,12 +383,13 @@ function uniqueById(cards: MatchCard[]): MatchCard[] {
   return out;
 }
 
-function confidenceFrom(matches: RankedMatch[]): ReturnType<typeof rankMatches>['confidence'] {
+function confidenceFrom(matches: RankedMatch[]): MatchConfidence {
   const top = matches[0];
   if (!top) return 'low';
   const second = matches[1]?.score ?? 0;
   const gap = top.score - second;
-  if (top.numberMatch && top.totalMatch && top.nameScore >= 0.8 && gap >= 0.06) return 'high';
+  if (top.numberMatch && top.setMatch && top.nameMatch && gap >= 0.06) return 'high';
+  if ((top.symbolScore ?? 0) >= 0.7 && top.numberMatch && gap >= 0.04) return 'medium';
   if ((top.artScore ?? 0) >= 0.75 && top.nameScore >= 0.55 && gap >= 0.04) return 'medium';
   if (top.nameScore >= 0.85 && gap >= 0.05) return 'medium';
   if (top.numberMatch && top.totalMatch && top.nameScore >= 0.45) return 'medium';

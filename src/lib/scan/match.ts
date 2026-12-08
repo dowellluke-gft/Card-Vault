@@ -1,8 +1,8 @@
-// Rank catalog cards against a parsed photo. Number + printed set size narrow the
-// sets; the name breaks ties. Nothing here adds a card — every confidence still
-// has to be confirmed.
+// Rank catalog cards / printings against a parsed photo. Number + set total + set
+// code narrow the set; name and print cues break ties. Never auto-adds.
 
 import type { ParsedCardText } from './parseOcr';
+import { setIdsForCode } from './setCodes';
 
 export interface MatchCard {
   setId: string;
@@ -15,6 +15,27 @@ export interface MatchCard {
   localId: string;
   name: string;
   image?: string;
+  /** TCGdex set symbol asset URL, when known. */
+  setSymbol?: string;
+  /** Official printed abbreviation (SVI, MEP…), when known. */
+  abbreviation?: string;
+  /** Promo / Black Star set. */
+  isPromoSet?: boolean;
+}
+
+export interface MatchPrinting {
+  slotKey: string;
+  variantKey: string;
+  variantLabel: string;
+  image?: string;
+  promo: boolean;
+}
+
+export interface VerifyChips {
+  name: boolean;
+  number: boolean;
+  set: boolean;
+  symbol: boolean;
 }
 
 export interface RankedMatch {
@@ -24,8 +45,15 @@ export interface RankedMatch {
   nameScore: number;
   /** Optional perceptual-art similarity when a flattened photo was available. */
   artScore?: number;
+  /** Set-symbol crop vs catalog symbol similarity. */
+  symbolScore?: number;
   numberMatch: boolean;
   totalMatch: boolean;
+  setMatch: boolean;
+  nameMatch: boolean;
+  symbolMatch: boolean;
+  /** Specific catalog printing when expanded beyond the card. */
+  printing?: MatchPrinting;
 }
 
 export type MatchConfidence = 'high' | 'medium' | 'low';
@@ -59,43 +87,106 @@ export function localIdParts(localId: string): { prefix: string; number: number 
   return { prefix: (match[1] ?? '').toUpperCase(), number: Number(match[2]) };
 }
 
+export function verifyChipsOf(match: RankedMatch): VerifyChips {
+  return {
+    name: match.nameMatch,
+    number: match.numberMatch,
+    set: match.setMatch,
+    symbol: match.symbolMatch,
+  };
+}
+
+/** Fields disagree or confidence is weak — UI must show a picker, never silent guess. */
+export function needsPrintingPicker(matches: RankedMatch[], confidence: MatchConfidence): boolean {
+  if (matches.length === 0) return false;
+  if (confidence === 'low') return true;
+  if (matches.length > 1) {
+    const top = matches[0];
+    const second = matches[1];
+    if (second && top.score - second.score < 0.08) return true;
+    // Same card, different printings → always ask which printing.
+    const printings = new Set(matches.filter((m) => m.card.cardId === top.card.cardId).map((m) => m.printing?.slotKey ?? m.card.cardId));
+    if (printings.size > 1) return true;
+  }
+  const chips = verifyChipsOf(matches[0]);
+  if (!chips.name || !chips.number || !chips.set) return true;
+  return false;
+}
+
 export function rankMatches(parsed: ParsedCardText, cards: MatchCard[]): { matches: RankedMatch[]; confidence: MatchConfidence } {
   const ranked: RankedMatch[] = [];
+  const codeIds = parsed.setCode ? new Set(setIdsForCode(parsed.setCode)) : null;
+
   for (const card of cards) {
     const id = localIdParts(card.localId);
     if (!id) continue;
     const hasFraction = parsed.number != null && parsed.total != null;
-    const numberMatch = hasFraction && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
-    // Lone OCR numbers are soft hints only — glare often invents digits, so never hard-filter on them.
+    const numberMatch =
+      parsed.number != null &&
+      id.number === parsed.number &&
+      prefixOk(parsed.prefix, id.prefix) &&
+      (hasFraction || parsed.isPromo || parsed.setCode !== '');
+    // Lone OCR numbers are soft hints only — glare often invents digits.
     const softNumber = parsed.number != null && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
     const totalMatch = parsed.total != null && (card.official === parsed.total || card.total === parsed.total);
-    // A full printed fraction is a strong signal but not exclusive when the name is clear
-    // (holo glare commonly corrupts the slash total). Prefer matching rows, still keep name hits.
-    if (hasFraction && !numberMatch && !(parsed.name && bestNameScore(parsed.name, card.name) >= 0.85)) continue;
-    if (parsed.total != null && !totalMatch && !(parsed.name && bestNameScore(parsed.name, card.name) >= 0.85)) continue;
+    const setMatch = setMatchesCard(parsed, card, codeIds, totalMatch);
     const nameScore = parsed.name ? bestNameScore(parsed.name, card.name) : 0;
-    if (parsed.number == null && parsed.total == null && nameScore < 0.55) continue;
-    if (parsed.number == null && parsed.total == null && !parsed.name) continue;
+    const nameMatch = nameScore >= 0.72;
 
-    let score = nameScore * 0.5;
-    if (numberMatch) score += 0.3;
-    else if (softNumber && !hasFraction) score += 0.1;
-    if (totalMatch) score += 0.18;
-    if (nameScore >= 0.85) score += 0.08;
-    if (parsed.prefix && id.prefix === parsed.prefix) score += 0.05;
-    if (!parsed.prefix && id.prefix) score -= 0.05;
-    if (nameScore >= 0.92) score += 0.05;
+    // A full printed fraction is a strong signal but not exclusive when the name is clear.
+    if (hasFraction && !numberMatch && !(parsed.name && nameScore >= 0.85)) continue;
+    if (parsed.total != null && !totalMatch && !(parsed.name && nameScore >= 0.85) && !setMatch) continue;
+    if (codeIds && codeIds.size && !codeIds.has(card.setId) && !(parsed.name && nameScore >= 0.9) && !totalMatch) {
+      // Soft: keep near-misses when total also matches another set, but prefer code hits later.
+    }
+    if (parsed.number == null && parsed.total == null && !parsed.setCode && nameScore < 0.55) continue;
+    if (parsed.number == null && parsed.total == null && !parsed.setCode && !parsed.name) continue;
+
+    let score = nameScore * 0.45;
+    if (numberMatch) score += 0.22;
+    else if (softNumber && !hasFraction) score += 0.08;
+    if (totalMatch) score += 0.14;
+    if (setMatch) score += 0.16;
+    if (parsed.isPromo && card.isPromoSet) score += 0.08;
+    if (parsed.isPromo && !card.isPromoSet) score -= 0.05;
+    if (nameScore >= 0.85) score += 0.06;
+    if (parsed.prefix && id.prefix === parsed.prefix) score += 0.04;
+    if (!parsed.prefix && id.prefix && !parsed.isPromo) score -= 0.04;
+    if (nameScore >= 0.92) score += 0.04;
+    // Penalize set-code mismatches so same-number cards across sets separate cleanly.
+    if (codeIds && codeIds.size && !codeIds.has(card.setId)) score -= 0.12;
+
     ranked.push({
       card,
       score: round(Math.max(0, Math.min(1, score))),
       nameScore: round(nameScore),
-      numberMatch,
+      numberMatch: !!(numberMatch || (softNumber && (hasFraction || parsed.isPromo))),
       totalMatch,
+      setMatch,
+      nameMatch,
+      symbolMatch: false,
     });
   }
   ranked.sort((a, b) => b.score - a.score || b.nameScore - a.nameScore || a.card.setName.localeCompare(b.card.setName));
-  const matches = ranked.slice(0, 5);
+  const matches = ranked.slice(0, 8);
   return { matches, confidence: confidenceOf(matches) };
+}
+
+function setMatchesCard(
+  parsed: ParsedCardText,
+  card: MatchCard,
+  codeIds: Set<string> | null,
+  totalMatch: boolean,
+): boolean {
+  if (codeIds && codeIds.size && codeIds.has(card.setId)) return true;
+  if (parsed.setCode && card.abbreviation && card.abbreviation.toUpperCase() === parsed.setCode.toUpperCase()) return true;
+  if (parsed.isPromo && card.isPromoSet && parsed.number != null) {
+    const id = localIdParts(card.localId);
+    if (id && id.number === parsed.number) return true;
+  }
+  // Total alone is unique-ish — treat as a set match when no conflicting set code.
+  if (totalMatch && (!codeIds || !codeIds.size)) return true;
+  return false;
 }
 
 /**
@@ -139,11 +230,13 @@ function confidenceOf(matches: RankedMatch[]): MatchConfidence {
   if (!top) return 'low';
   const second = matches[1]?.score ?? 0;
   const gap = top.score - second;
+  if (top.numberMatch && top.setMatch && top.nameMatch && gap >= 0.06) return 'high';
   if (top.numberMatch && top.totalMatch) {
     if (top.nameScore >= 0.8 && gap >= 0.06) return 'high';
     if (top.nameScore >= 0.45 || matches.length === 1) return 'medium';
     return 'low';
   }
+  if (top.setMatch && top.nameMatch && gap >= 0.05) return 'medium';
   // Name-only / partial OCR: useful for the typeahead path, never auto-add.
   if (top.nameScore >= 0.85 && gap >= 0.05) return 'medium';
   return 'low';

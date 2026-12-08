@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  findPromoNumber,
+  findSetMeta,
   fixOcrDigits,
   isPlausibleCardName,
   isPlausibleCollectorField,
@@ -44,6 +46,33 @@ describe('parseCardOcr', () => {
     expect(parsed.prefix).toBe('');
     expect(parsed.number).toBe(25);
     expect(parsed.total).toBe(165);
+    expect(parsed.setCode).toBe('MEW');
+  });
+
+  it('reads set code and regulation mark from the bottom strip', () => {
+    const parsed = parseCardOcr({ numberText: 'G\nSVI EN\n025/198', nameText: 'Sprigatito' });
+    expect(parsed.number).toBe(25);
+    expect(parsed.total).toBe(198);
+    expect(parsed.setCode).toBe('SVI');
+    expect(parsed.regulationMark).toBe('G');
+  });
+
+  it('parses promo formats without a slash total', () => {
+    expect(findPromoNumber('SVP 044')).toEqual({ number: 44, setCode: 'SVP', index: 0 });
+    expect(findPromoNumber('SWSH123')).toEqual({ number: 123, setCode: 'SWSH', index: 0 });
+    const mep = parseCardOcr({ numberText: 'H MEP EN 093 ★', nameText: 'Lucario' });
+    expect(mep.number).toBe(93);
+    expect(mep.total).toBeNull();
+    expect(mep.setCode).toBe('MEP');
+    expect(mep.isPromo).toBe(true);
+    expect(mep.name).toBe('Lucario');
+    expect(isPlausibleCollectorField('SVP 044')).toBe(true);
+    expect(isPlausibleCollectorField('SWSH123')).toBe(true);
+  });
+
+  it('findSetMeta prefers known codes over language tags', () => {
+    expect(findSetMeta('MEP EN 093')).toEqual({ setCode: 'MEP', regulationMark: '' });
+    expect(findSetMeta('G PAL EN 010/193')).toEqual({ setCode: 'PAL', regulationMark: 'G' });
   });
 
   it('ignores a fake prefix from nearby words and a rarity mark glued on the total', () => {

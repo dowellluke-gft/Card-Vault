@@ -4,7 +4,15 @@ import type { Slot } from '../../data/types';
 import { celebrateOwned } from '../../lib/celebration';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { loadCardVariants, lookupRanked } from '../../lib/scan/lookup';
-import { canAutoAdd, preferredVariant, type MatchConfidence, type RankedMatch } from '../../lib/scan/match';
+import {
+  canAutoAdd,
+  needsPrintingPicker,
+  preferredVariant,
+  verifyChipsOf,
+  type MatchConfidence,
+  type RankedMatch,
+  type VerifyChips,
+} from '../../lib/scan/match';
 import { isPlausibleCardName, isPlausibleCollectorField, parsedFromFields, type ParsedCardText } from '../../lib/scan/parseOcr';
 import { binderPhotoId, removeCardPhoto, saveCardPhoto } from '../../lib/scan/photos';
 import { scanDestination } from '../../lib/scan/destination';
@@ -62,7 +70,8 @@ export function ScanConfirm({
   const debouncedKey = useDebouncedValue(editKey, 350);
   const [matches, setMatches] = useState<RankedMatch[]>([]);
   const [confidence, setConfidence] = useState<MatchConfidence>('low');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [needsPicker, setNeedsPicker] = useState(true);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [variants, setVariants] = useState<Slot[]>([]);
@@ -72,16 +81,18 @@ export function ScanConfirm({
   const [variantTry, setVariantTry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [artCanvas, setArtCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [userPickedPrinting, setUserPickedPrinting] = useState(false);
 
   useEffect(() => {
     setNumber(initialNumber(initial));
     setTotal(initial.total != null ? String(initial.total) : '');
     setName(cleanInitialName(initial.name));
+    setUserPickedPrinting(false);
   }, [initial]);
 
   useEffect(() => setDraftQuad(quad), [quad]);
 
-  // Build a small canvas of the flattened photo for perceptual art ranking.
+  // Build a small canvas of the flattened photo for art + set-symbol ranking.
   useEffect(() => {
     let alive = true;
     const img = new Image();
@@ -118,7 +129,13 @@ export function ScanConfirm({
         if (!alive) return;
         setMatches(ranked.matches);
         setConfidence(ranked.confidence);
-        setSelectedId((current) => (ranked.matches.some((m) => m.card.cardId === current) ? current : (ranked.matches[0]?.card.cardId ?? null)));
+        setNeedsPicker(ranked.needsPicker);
+        setSelectedKey((current) => {
+          if (current && ranked.matches.some((m) => matchKey(m) === current)) return current;
+          // Never silently lock a printing when fields disagree — leave unselected for the picker.
+          if (ranked.needsPicker) return null;
+          return ranked.matches[0] ? matchKey(ranked.matches[0]) : null;
+        });
       })
       .catch(() => {
         if (alive) setSearchError('Couldn’t reach the card catalog. Check your connection and try again.');
@@ -132,12 +149,19 @@ export function ScanConfirm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedKey, catalog, artCanvas]);
 
-  const selected = matches.find((m) => m.card.cardId === selectedId) ?? matches[0] ?? null;
+  const selected = matches.find((m) => matchKey(m) === selectedKey) ?? (needsPicker ? null : matches[0] ?? null);
+  const chips: VerifyChips | null = selected ? verifyChipsOf(selected) : null;
 
   useEffect(() => {
     if (!selected || !catalog) {
       setVariants([]);
       setVariantKey('');
+      return;
+    }
+    // Printing already chosen from the ranked list — use it directly.
+    if (selected.printing?.slotKey) {
+      setVariants([]);
+      setVariantKey(selected.printing.slotKey);
       return;
     }
     let alive = true;
@@ -148,7 +172,11 @@ export function ScanConfirm({
       .then((slots) => {
         if (!alive) return;
         setVariants(slots);
-        setVariantKey(preferredVariant(slots)?.key ?? '');
+        if (needsPicker && !userPickedPrinting) {
+          setVariantKey('');
+        } else {
+          setVariantKey(preferredVariant(slots)?.key ?? '');
+        }
       })
       .catch(() => {
         if (alive) setVariantError('Couldn’t load the printings for this card.');
@@ -159,22 +187,42 @@ export function ScanConfirm({
     return () => {
       alive = false;
     };
-  }, [selected, catalog, variantTry]);
+  }, [selected, catalog, variantTry, needsPicker, userPickedPrinting]);
 
-  const slot = variants.find((s) => s.key === variantKey) ?? null;
+  const slot: Slot | null = selected?.printing
+    ? {
+        key: selected.printing.slotKey,
+        cardId: selected.card.cardId,
+        localId: selected.card.localId,
+        name: selected.card.name,
+        rarity: '',
+        variantKey: selected.printing.variantKey,
+        variantLabel: selected.printing.variantLabel,
+        image: selected.printing.image ?? selected.card.image,
+        price: null,
+        promo: selected.printing.promo,
+        sort: 0,
+      }
+    : variants.find((s) => s.key === variantKey) ?? null;
+
   const dest = selected && slot ? scanDestination(collection.sets, selected.card.setId, slot.key) : null;
-  const artwork = slot?.image || selected?.card.image || matches[0]?.card.image;
+  const artwork = slot?.image || selected?.printing?.image || selected?.card.image || matches[0]?.card.image;
+  const showPicker = needsPicker || needsPrintingPicker(matches, confidence) || !userPickedPrinting;
 
   const save = async (forceBulk: boolean) => {
     if (!selected || !slot || saving) return;
     if (canAutoAdd(confidence)) return;
+    if (showPicker && !userPickedPrinting && !selected.printing) {
+      showToast({ message: 'Pick which printing this is before adding.' });
+      return;
+    }
     setSaving(true);
     try {
       const goBulk = forceBulk || !dest || dest.kind === 'bulk';
       if (!goBulk && dest?.kind === 'binder') {
         const added = await addToBinder(selected, slot, stored, note, condition);
         if (added === 'added') {
-          onDone(`Added #${slot.localId} ${slot.name} to ${dest.copy.name}`);
+          onDone(`Added #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${dest.copy.name}`);
           return;
         }
         const entry = addSpare(selected, slot, note);
@@ -187,31 +235,43 @@ export function ScanConfirm({
       if (!entry) return;
       await rememberPhoto('bulk', entry.id, stored);
       showToast({ message: `Added to bulk · #${slot.localId} ${slot.name}` });
-      onDone(`Added #${slot.localId} ${slot.name} to bulk`);
+      onDone(`Added #${slot.localId} ${slot.name} (${slot.variantLabel}) to bulk`);
     } finally {
       setSaving(false);
     }
   };
 
-  const pickCard = (match: RankedMatch) => {
-    setSelectedId(match.card.cardId);
+  const pickPrinting = (match: RankedMatch) => {
+    setSelectedKey(matchKey(match));
+    setUserPickedPrinting(true);
     if (!name.trim() || !isPlausibleCardName(name)) setName(match.card.name);
     if (!number.trim() && match.card.localId) {
-      const digits = match.card.localId.replace(/^[A-Za-z]+/, '').replace(/^0+/, '') || match.card.localId;
-      setNumber(digits);
+      setNumber(formatLocalId(match.card.localId));
     }
-    if (!total.trim() && match.card.official) setTotal(String(match.card.official));
+    if (!total.trim() && match.card.official && !match.card.isPromoSet) setTotal(String(match.card.official));
+    if (match.printing?.slotKey) setVariantKey(match.printing.slotKey);
   };
 
   return (
     <div className="scan-confirm">
       <p className={`scan-confidence pill ${confidence === 'high' ? 'good' : confidence === 'medium' ? 'accent' : 'bad'}`}>
-        {confidence === 'high'
+        {confidence === 'high' && !showPicker
           ? 'This looks right. Confirm the printing before it is added.'
-          : confidence === 'medium'
-            ? 'Check the set and the printing. Nothing is added until you confirm.'
-            : 'Low confidence — type the name or pick a card below. Nothing is added automatically.'}
+          : showPicker
+            ? 'Which printing is this? Nothing is added until you choose.'
+            : confidence === 'medium'
+              ? 'Check the set and the printing. Nothing is added until you confirm.'
+              : 'Low confidence — type the name or pick a printing below. Nothing is added automatically.'}
       </p>
+
+      {chips && (
+        <div className="scan-verify-chips" aria-label="What was verified">
+          <VerifyChip label="Name" ok={chips.name} />
+          <VerifyChip label="Number" ok={chips.number} />
+          <VerifyChip label="Set" ok={chips.set} />
+          <VerifyChip label="Set symbol" ok={chips.symbol} />
+        </div>
+      )}
 
       <div className="scan-compare">
         <figure>
@@ -219,30 +279,41 @@ export function ScanConfirm({
           <figcaption>Your photo</figcaption>
         </figure>
         <figure>
-          {artwork ? <img src={artwork} alt={`${selected?.card.name ?? 'Card'} artwork`} /> : <div className="scan-ph">No artwork yet</div>}
-          <figcaption>Selected match</figcaption>
+          {artwork ? <img src={artwork} alt={`${selected?.card.name ?? 'Card'} artwork`} /> : <div className="scan-ph">Pick a printing</div>}
+          <figcaption>{selected?.printing?.variantLabel ?? 'Selected match'}</figcaption>
         </figure>
       </div>
 
       {matches.length > 0 && (
-        <div className="scan-visual-picks" role="listbox" aria-label="Visual card matches">
-          {matches.slice(0, 5).map((match) => (
-            <button
-              key={`vis-${match.card.cardId}`}
-              type="button"
-              role="option"
-              aria-selected={match.card.cardId === selected?.card.cardId}
-              className={`scan-visual-pick${match.card.cardId === selected?.card.cardId ? ' on' : ''}`}
-              onClick={() => pickCard(match)}
-              title={`${match.card.name} · ${match.card.setName}`}
-            >
-              {match.card.image ? <img src={match.card.image} alt="" /> : <span className="scan-ph sm" />}
-              <span className="scan-visual-label">
-                #{match.card.localId}
-                {match.artScore != null && match.artScore >= 0.4 ? ` · art ${Math.round(match.artScore * 100)}%` : ''}
-              </span>
-            </button>
-          ))}
+        <div className="scan-printing-block">
+          <p className="scan-printing-title">Which printing is this?</p>
+          <div className="scan-visual-picks" role="listbox" aria-label="Printing candidates">
+            {matches.slice(0, 5).map((match) => {
+              const key = matchKey(match);
+              const label = match.printing?.variantLabel ?? 'Card';
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="option"
+                  aria-selected={key === selectedKey}
+                  className={`scan-visual-pick${key === selectedKey ? ' on' : ''}`}
+                  onClick={() => pickPrinting(match)}
+                  title={`${match.card.name} · ${match.card.setName} · ${label}`}
+                >
+                  {(match.printing?.image || match.card.image) ? (
+                    <img src={match.printing?.image || match.card.image} alt="" />
+                  ) : (
+                    <span className="scan-ph sm" />
+                  )}
+                  <span className="scan-visual-label">
+                    #{match.card.localId}
+                    {label ? ` · ${shortVariant(label)}` : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -271,7 +342,7 @@ export function ScanConfirm({
         </label>
         <label>
           Set total
-          <input className="input" value={total} onChange={(e) => setTotal(e.target.value)} inputMode="numeric" aria-label="Set total" />
+          <input className="input" value={total} onChange={(e) => setTotal(e.target.value)} inputMode="numeric" aria-label="Set total" placeholder="Promos leave blank" />
         </label>
         <label className="scan-name">
           Name
@@ -286,9 +357,8 @@ export function ScanConfirm({
         </label>
       </div>
       <p className="muted small">
-        {name.trim().length >= 2 && !total.trim()
-          ? 'Showing cards by name across sets. Pick one, then the printing.'
-          : 'Printed like 011/086. Fix anything the reader missed, or type the name to search.'}
+        {initial.setCode ? `Read set code ${initial.setCode}${initial.regulationMark ? ` · mark ${initial.regulationMark}` : ''}. ` : ''}
+        Printed like 011/086 or SVP 044. Fix anything the reader missed, or type the name to search.
       </p>
       {!catalog && <p className="muted small">Loading the card catalog…</p>}
       {searching && <p className="muted small">Looking up matches…</p>}
@@ -298,28 +368,37 @@ export function ScanConfirm({
         {matches.length === 0 && !searching && catalog && (
           <p className="muted small">No catalog card matched yet. Type a few letters of the name.</p>
         )}
-        {matches.map((match) => (
-          <button
-            key={match.card.cardId}
-            type="button"
-            role="option"
-            aria-selected={match.card.cardId === selected?.card.cardId}
-            className={`scan-match${match.card.cardId === selected?.card.cardId ? ' on' : ''}`}
-            onClick={() => pickCard(match)}
-          >
-            {match.card.image ? <img src={match.card.image} alt="" /> : <span className="scan-ph sm" />}
-            <span>
-              <b>
-                #{match.card.localId} {match.card.name}
-              </b>
-              <span className="muted small">
-                {match.card.setName}
-                {match.artScore != null && match.artScore >= 0.45 ? ` · art ${Math.round(match.artScore * 100)}%` : ''}
-                {match.nameScore < 0.45 ? ' · name was hard to read' : ''}
+        {matches.map((match) => {
+          const key = matchKey(match);
+          return (
+            <button
+              key={key}
+              type="button"
+              role="option"
+              aria-selected={key === selectedKey}
+              className={`scan-match${key === selectedKey ? ' on' : ''}`}
+              onClick={() => pickPrinting(match)}
+            >
+              {(match.printing?.image || match.card.image) ? (
+                <img src={match.printing?.image || match.card.image} alt="" />
+              ) : (
+                <span className="scan-ph sm" />
+              )}
+              <span>
+                <b>
+                  #{match.card.localId} {match.card.name}
+                  {match.printing ? ` · ${match.printing.variantLabel}` : ''}
+                </b>
+                <span className="muted small">
+                  {match.card.setName}
+                  {match.symbolScore != null && match.symbolScore >= 0.45 ? ` · symbol ${Math.round(match.symbolScore * 100)}%` : ''}
+                  {match.artScore != null && match.artScore >= 0.45 ? ` · art ${Math.round(match.artScore * 100)}%` : ''}
+                  {match.nameScore < 0.45 ? ' · name was hard to read' : ''}
+                </span>
               </span>
-            </span>
-          </button>
-        ))}
+            </button>
+          );
+        })}
       </div>
 
       {variantsLoading && <p className="muted small">Loading printings…</p>}
@@ -331,10 +410,18 @@ export function ScanConfirm({
           </button>
         </div>
       )}
-      {variants.length > 0 && (
+      {variants.length > 0 && !selected?.printing && (
         <div className="seg scan-variants" role="group" aria-label="Printing">
           {variants.map((v) => (
-            <button key={v.key} type="button" className={v.key === variantKey ? 'on' : ''} onClick={() => setVariantKey(v.key)}>
+            <button
+              key={v.key}
+              type="button"
+              className={v.key === variantKey ? 'on' : ''}
+              onClick={() => {
+                setVariantKey(v.key);
+                setUserPickedPrinting(true);
+              }}
+            >
               {v.variantLabel}
             </button>
           ))}
@@ -387,6 +474,32 @@ export function ScanConfirm({
   );
 }
 
+function VerifyChip({ label, ok }: { label: string; ok: boolean }) {
+  return (
+    <span className={`scan-chip ${ok ? 'ok' : 'no'}`} title={ok ? `${label} matched` : `${label} not verified`}>
+      <span aria-hidden="true">{ok ? '✓' : '✗'}</span> {label}
+    </span>
+  );
+}
+
+function matchKey(match: RankedMatch) {
+  return match.printing?.slotKey ?? match.card.cardId;
+}
+
+function shortVariant(label: string) {
+  if (/reverse/i.test(label)) return 'Reverse';
+  if (/holo/i.test(label) && !/reverse/i.test(label)) return 'Holo';
+  if (/promo/i.test(label)) return 'Promo';
+  if (/stamp/i.test(label)) return 'Stamped';
+  if (/jumbo|oversize/i.test(label)) return 'Jumbo';
+  if (/normal/i.test(label)) return 'Normal';
+  return label.length > 14 ? `${label.slice(0, 12)}…` : label;
+}
+
+function formatLocalId(localId: string) {
+  return localId.replace(/^0+(\d)/, '$1');
+}
+
 function cleanInitialName(name: string | null | undefined) {
   if (!name) return '';
   if (!isPlausibleCardName(name)) return '';
@@ -397,6 +510,10 @@ function cleanInitialName(name: string | null | undefined) {
 
 function initialNumber(parsed: ParsedCardText) {
   if (parsed.number == null) return '';
+  if (parsed.isPromo && parsed.setCode) {
+    const value = `${parsed.setCode} ${String(parsed.number).padStart(3, '0')}`;
+    return isPlausibleCollectorField(value) ? value : '';
+  }
   const digits = String(parsed.number);
   const value = parsed.prefix ? `${parsed.prefix}${digits}` : digits;
   // Soft OCR numbers: never prefill junk like REAT11 into the Number field.

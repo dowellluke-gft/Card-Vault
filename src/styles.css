@@ -1054,6 +1054,15 @@ h2 { font-size: 18px; }
 .scan-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 650; color: var(--ink-2); flex: 1 1 90px; }
 .scan-fields .scan-name { flex: 2 1 160px; }
 .scan-fields .input, .scan-fields .select { width: 100%; }
+.scan-verify-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.scan-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 650; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
+}
+.scan-chip.ok { border-color: #2f9e64; color: #1b6b42; background: #eaf7f0; }
+.scan-chip.no { border-color: #c97b7b; color: #8a3030; background: #fbf0f0; }
+.scan-printing-block { margin: 8px 0 4px; }
+.scan-printing-title { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
 .scan-visual-picks {
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 8px 0 4px;
 }

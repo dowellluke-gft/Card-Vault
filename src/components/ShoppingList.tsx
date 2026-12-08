@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useCatalog } from '../lib/useCatalog';
 import { useCachedSets } from '../lib/useSetData';
 import { href } from '../lib/router';
@@ -24,20 +24,21 @@ import { ExternalIcon, SearchIcon } from './Icons';
 import { celebrateOwned, originFromEvent } from '../lib/celebration';
 import { confirmChange } from '../lib/confirm';
 import { showToast } from '../lib/toast';
-import { useSessionState } from '../lib/sessionState';
+import { loadSessionJson, saveSessionJson } from '../lib/sessionState';
 import {
-  EMPTY_SHOPPING_FILTERS,
   SHOPPING_SORT_OPTIONS,
   VARIANT_KINDS,
   cycleShoppingSort,
-  defaultShoppingFilters,
   filterCopiesNeeding,
   filterShoppingLines,
   isAllSelected,
   matchesMulti,
   normalizeShoppingSort,
   removeShoppingChip,
+  resetShoppingFilters,
   shoppingActiveChips,
+  shoppingFiltersForSession,
+  shoppingFiltersFromSession,
   shoppingSortAria,
   shoppingSortIndicator,
   shoppingTotals,
@@ -116,32 +117,38 @@ export function ShoppingList() {
   const collection = useCollection();
   const started = startedSetIds(collection);
   const cached = useCachedSets(started);
-  const [filters, setFilters] = useSessionState<ShoppingFilterState>(SESSION_KEY, EMPTY_SHOPPING_FILTERS);
+  // Multi-selects are not session-persisted (stale partials / __cleared__ were narrowing the list on load).
+  // q / maxPrice / sort still survive remounts within the tab.
+  const [filters, setFilters] = useState<ShoppingFilterState>(() =>
+    shoppingFiltersFromSession(loadSessionJson(SESSION_KEY, {})),
+  );
+  useEffect(() => {
+    saveSessionJson(SESSION_KEY, shoppingFiltersForSession(filters));
+  }, [filters.maxPrice, filters.q, filters.sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setName = (id: string) => catalog?.sets.find((s) => s.id === id)?.name ?? cached[id]?.name ?? id;
 
   const patch = (partial: Partial<ShoppingFilterState>) => setFilters((f) => ({ ...f, ...partial }));
 
+  /** Every copy name across started sets (universe — not narrowed by the Set filter). */
   const copyNames = useMemo(() => {
     const names: string[] = [];
     for (const id of started) {
-      if (!matchesMulti(filters.sets, id, started)) continue;
       for (const c of setCollectionOf(collection, id).copies) if (!names.includes(c.name)) names.push(c.name);
     }
     return names;
-  }, [started.join(','), collection, filters.sets.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [started.join(','), collection]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Candidate lines before rarity/kind/group/search/price — set + copy multi-select applied here so menus stay useful.
-  const all = useMemo(() => {
+  /** Full shopping universe (no set/copy/characteristic filters) — drives option lists + Reset. */
+  const universe = useMemo(() => {
     const out: Line[] = [];
     for (const id of started) {
-      if (!matchesMulti(filters.sets, id, started)) continue;
       const d = cached[id];
       if (!d) continue;
       const sc = setCollectionOf(collection, id);
       for (const slot of binderSlots(d, sc)) {
         if (isShoppingDismissed(sc, slot.key)) continue;
-        const need = filterCopiesNeeding(copiesNeeding(sc, slot), filters.copies, copyNames);
+        const need = copiesNeeding(sc, slot);
         if (!need.length) continue;
         out.push({
           setId: id,
@@ -155,30 +162,47 @@ export function ShoppingList() {
       }
     }
     return out;
-  }, [started.join(','), cached, collection, filters.sets.join('\0'), filters.copies.join('\0'), copyNames.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [started.join(','), cached, collection]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rarities = useMemo(
-    () => sortRarities([...new Set(all.map((l) => l.slot.rarity))]),
-    [all],
+    () => sortRarities([...new Set(universe.map((l) => l.slot.rarity).filter(Boolean))]),
+    [universe],
   );
   const kindOptions = useMemo(() => {
-    const present = new Set(all.map((l) => variantKind(l.slot)));
+    const present = new Set(universe.map((l) => variantKind(l.slot)));
     return VARIANT_KINDS.filter(([k]) => present.has(k)).map(([k, label]) => ({ value: k, label }));
-  }, [all]);
+  }, [universe]);
 
   const groupOptions = useMemo(() => {
-    const ids = new Set(all.map((l) => slotGroupId(l.slot, !!l.isPromoSet)));
+    const ids = new Set(universe.map((l) => slotGroupId(l.slot, !!l.isPromoSet)));
     return [...ids]
       .map((id) => ({ value: id, label: slotGroupLabel(id) }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [all]);
+  }, [universe]);
 
   const kindValues = useMemo(() => kindOptions.map((o) => o.value), [kindOptions]);
   const groupValues = useMemo(() => groupOptions.map((o) => o.value), [groupOptions]);
-  const chipOptions = useMemo(
+  /** Unfiltered option catalog — Reset / sync / chips / checkboxes all use this. */
+  const universeOptions = useMemo(
     () => ({ sets: started, copies: copyNames, rarities, kinds: kindValues, groups: groupValues }),
     [started.join(','), copyNames.join('\0'), rarities.join('\0'), kindValues.join('\0'), groupValues.join('\0')], // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  // Candidate lines after set + copy multi-select (characteristic filters applied below).
+  const all = useMemo(() => {
+    const out: Line[] = [];
+    for (const l of universe) {
+      if (!matchesMulti(filters.sets, l.setId, started)) continue;
+      const need = filterCopiesNeeding(
+        l.copies.map((name) => ({ name })),
+        filters.copies,
+        copyNames,
+      );
+      if (!need.length) continue;
+      out.push({ ...l, qty: need.length, copies: need.map((c) => c.name) });
+    }
+    return out;
+  }, [universe, started.join(','), filters.sets.join('\0'), filters.copies.join('\0'), copyNames.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Default every dimension to All on first load; newly appeared options join as selected.
   const prevFilterOptions = useRef({
@@ -215,9 +239,13 @@ export function ShoppingList() {
   }, [started.join(','), copyNames.join('\0'), rarities.join('\0'), kindValues.join('\0'), groupValues.join('\0')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lines = useMemo(() => {
-    const out = filterShoppingLines(all, filters, { rarities, kinds: kindValues, groups: groupValues });
+    const out = filterShoppingLines(all, filters, {
+      rarities: universeOptions.rarities,
+      kinds: universeOptions.kinds,
+      groups: universeOptions.groups,
+    });
     return sortShoppingLines(out, filters.sort);
-  }, [all, filters, rarities, kindValues, groupValues]);
+  }, [all, filters, universeOptions]);
 
   const sortValue = (() => {
     const n = normalizeShoppingSort(filters.sort);
@@ -242,7 +270,7 @@ export function ShoppingList() {
 
   const { totalQty, total, unpriced } = shoppingTotals(lines);
   const notLoaded = started.filter((id) => !cached[id]);
-  const chips = shoppingActiveChips(filters, { setName }, chipOptions);
+  const chips = shoppingActiveChips(filters, { setName }, universeOptions);
   const preferCopies =
     filters.copies.length && !isAllSelected(filters.copies, copyNames) ? filters.copies : undefined;
 
@@ -324,13 +352,14 @@ export function ShoppingList() {
         chips={chips}
         onRemove={(chip) => setFilters((f) => removeShoppingChip(f, chip))}
         onReset={() => {
-          const next = defaultShoppingFilters(chipOptions, filters.sort);
+          // Always select the full universe — never the facet-narrowed lists from a filtered view.
+          const next = resetShoppingFilters(universeOptions, filters.sort);
           prevFilterOptions.current = {
-            sets: [...chipOptions.sets],
-            copies: [...chipOptions.copies],
-            rarities: [...chipOptions.rarities],
-            kinds: [...chipOptions.kinds],
-            groups: [...chipOptions.groups],
+            sets: [...universeOptions.sets],
+            copies: [...universeOptions.copies],
+            rarities: [...universeOptions.rarities],
+            kinds: [...universeOptions.kinds],
+            groups: [...universeOptions.groups],
           };
           setFilters(next);
         }}

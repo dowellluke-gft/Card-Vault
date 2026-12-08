@@ -185,6 +185,41 @@ export const EMPTY_SHOPPING_FILTERS: ShoppingFilterState = {
   sort: 'set',
 };
 
+/**
+ * Session fields that may persist across remounts.
+ * Multi-select dimensions are intentionally omitted: every mount starts empty → sync selects All,
+ * so stale partials / `__cleared__` from an older visit cannot narrow the list on load.
+ */
+export type PersistedShoppingFilterFields = Pick<ShoppingFilterState, 'maxPrice' | 'q' | 'sort'>;
+
+/** Rehydrate shopping filters for a fresh mount (multi-selects always start empty → All). */
+export function shoppingFiltersFromSession(
+  saved: Partial<ShoppingFilterState> | null | undefined,
+): ShoppingFilterState {
+  return {
+    ...EMPTY_SHOPPING_FILTERS,
+    maxPrice: typeof saved?.maxPrice === 'string' ? saved.maxPrice : '',
+    q: typeof saved?.q === 'string' ? saved.q : '',
+    sort: typeof saved?.sort === 'string' && saved.sort ? saved.sort : 'set',
+  };
+}
+
+/** What we write back to sessionStorage — never multi-select arrays. */
+export function shoppingFiltersForSession(filters: ShoppingFilterState): PersistedShoppingFilterFields {
+  return { maxPrice: filters.maxPrice, q: filters.q, sort: filters.sort };
+}
+
+/**
+ * Reset / All: every multi-select dimension selects the full universe of options,
+ * search + max price cleared. Pass the unfiltered option catalog (not facet-narrowed lists).
+ */
+export function resetShoppingFilters(
+  universe: ShoppingChipOptions,
+  sort: string = 'set',
+): ShoppingFilterState {
+  return defaultShoppingFilters(universe, sort);
+}
+
 export interface ActivityFilterState {
   sets: string[];
   copies: string[];
@@ -321,6 +356,26 @@ export function defaultShoppingFilters(
   };
 }
 
+/**
+ * Chips for shopping: only narrowed (partial) selections count as active filters.
+ * Explicit All is the default — no chip — so Reset clears the chip bar and the count
+ * reflects the full list. (Activity still uses `chipsForDimension` All chips.)
+ */
+function shoppingDimensionChips(
+  dimension: string,
+  selected: readonly string[],
+  options: readonly string[],
+  labelFor: (value: string) => string,
+): ActiveChip[] {
+  if (isUnrestricted(selected) || isAllSelected(selected, options)) return [];
+  return selected.map((value) => ({
+    key: `${dimension}:${value}`,
+    dimension,
+    value,
+    label: labelFor(value),
+  }));
+}
+
 export function shoppingActiveChips(
   filters: ShoppingFilterState,
   labels: {
@@ -331,22 +386,20 @@ export function shoppingActiveChips(
   options: ShoppingChipOptions,
 ): ActiveChip[] {
   const chips: ActiveChip[] = [
-    ...chipsForDimension('sets', filters.sets, options.sets, labels.setName, 'All sets'),
-    ...chipsForDimension('copies', filters.copies, options.copies, (n) => n, 'All copies'),
-    ...chipsForDimension('rarities', filters.rarities, options.rarities, (r) => r, 'All rarities'),
-    ...chipsForDimension(
+    ...shoppingDimensionChips('sets', filters.sets, options.sets, labels.setName),
+    ...shoppingDimensionChips('copies', filters.copies, options.copies, (n) => n),
+    ...shoppingDimensionChips('rarities', filters.rarities, options.rarities, (r) => r),
+    ...shoppingDimensionChips(
       'kinds',
       filters.kinds,
       options.kinds,
       (k) => labels.kindLabel?.(k) ?? VARIANT_KIND_LABEL[k as VariantKind] ?? k,
-      'All variants',
     ),
-    ...chipsForDimension(
+    ...shoppingDimensionChips(
       'groups',
       filters.groups,
       options.groups,
       (g) => labels.groupLabel?.(g) ?? slotGroupLabel(g),
-      'All types',
     ),
   ];
   if (filters.maxPrice.trim()) {

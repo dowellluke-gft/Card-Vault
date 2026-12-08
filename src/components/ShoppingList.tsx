@@ -20,6 +20,7 @@ import { binderLocation, unknownLocation } from '../store/binderLocation';
 import { isShoppingDismissed } from '../store/purchase';
 import type { Slot } from '../data/types';
 import { ExternalIcon, SearchIcon } from './Icons';
+import { celebrateOwned, originFromEvent } from '../lib/celebration';
 import { confirmChange } from '../lib/confirm';
 import { showToast } from '../lib/toast';
 import { useSessionState } from '../lib/sessionState';
@@ -257,8 +258,9 @@ export function ShoppingList() {
    * Shopping list is derived from missing owned slots (per copy). Purchasing marks the first
    * free copy as owned (preferring the copy filter when set), so the line drops naturally.
    */
-  const onPurchased = async (l: Line) => {
+  const onPurchased = async (l: Line, e?: { clientX?: number; clientY?: number; currentTarget?: EventTarget | null }) => {
     if (isReadOnly()) return;
+    const origin = originFromEvent(e);
     const sc = setCollectionOf(collection, l.setId);
     const slots = binderSlots(cached[l.setId]!, sc);
     const breaks = pageBreakKeys(l.setId, slots, !!cached[l.setId]?.isPromoSet);
@@ -286,6 +288,7 @@ export function ShoppingList() {
       if (ok) dismissShoppingSlot(l.setId, l.slot.key);
       return;
     }
+    celebrateOwned({ price: l.slot.price, origin });
     showToast({
       message: `Purchased → ${result.copy.name}${loc.page ? ` · ${loc.label}` : ''}`,
       actionLabel: 'Undo',
@@ -453,7 +456,7 @@ export function ShoppingList() {
                           <b>#{l.slot.localId} {l.slot.name}</b>
                           <div className="muted small">{l.slot.rarity} · {l.slot.variantLabel}</div>
                           <div className="shop-buy-mobile no-print">
-                            <button type="button" className="btn touch accent" disabled={isReadOnly()} onClick={() => onPurchased(l)}>
+                            <button type="button" className="btn touch accent" disabled={isReadOnly()} onClick={(e) => onPurchased(l, e)}>
                               Purchased
                             </button>
                           </div>
@@ -467,7 +470,7 @@ export function ShoppingList() {
                     <td className="num"><b>{l.slot.price != null ? money(l.slot.price * l.qty) : '—'}</b></td>
                     <td className="num muted">{money(running)}</td>
                     <td className="no-print shop-actions">
-                      <button type="button" className="btn touch accent" disabled={isReadOnly()} onClick={() => onPurchased(l)}>
+                      <button type="button" className="btn touch accent" disabled={isReadOnly()} onClick={(e) => onPurchased(l, e)}>
                         Purchased
                       </button>
                       <a className="btn small" href={l.links.tcgplayer} target="_blank" rel="noopener noreferrer">TCGplayer <ExternalIcon /></a>

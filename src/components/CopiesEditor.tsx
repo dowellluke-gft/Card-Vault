@@ -1,4 +1,5 @@
 import type { Slot } from '../data/types';
+import { celebrateOwned, originFromEvent } from '../lib/celebration';
 import { confirmChange } from '../lib/confirm';
 import { applyExtraToCopy, setCondition, setExtras, setOwned } from '../store/collection';
 import type { ActivityCardMeta } from '../store/activity';
@@ -29,12 +30,15 @@ export function CopiesEditor({ setId, setName, sc, slot }: { setId: string; setN
               checked={!!entry}
               onChange={async (e) => {
                 const add = e.target.checked;
+                const origin = originFromEvent(e);
                 const ok = await confirmChange(
                   add
                     ? { title: 'Add this card?', message: `Add #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${c.name}? It will be marked Near Mint.`, confirmLabel: 'Add card' }
                     : { title: 'Remove this card?', message: `Remove #${slot.localId} ${slot.name} (${slot.variantLabel}) from ${c.name}?`, confirmLabel: 'Remove', danger: true },
                 );
-                if (ok) setOwned(setId, c.id, slot.key, add, meta);
+                if (!ok) return;
+                setOwned(setId, c.id, slot.key, add, meta);
+                if (add) celebrateOwned({ price: slot.price, origin });
               }}
             />
             <label htmlFor={id}>{c.name}</label>
@@ -76,9 +80,12 @@ export function CopiesEditor({ setId, setName, sc, slot }: { setId: string; setN
               <button
                 key={c.id}
                 className="btn small accent"
-                onClick={async () => {
-                  if (await confirmChange({ title: 'Move an extra?', message: `Move one spare #${slot.localId} ${slot.name} into ${c.name}?`, confirmLabel: 'Move it' }))
+                onClick={async (e) => {
+                  const origin = originFromEvent(e);
+                  if (await confirmChange({ title: 'Move an extra?', message: `Move one spare #${slot.localId} ${slot.name} into ${c.name}?`, confirmLabel: 'Move it' })) {
                     applyExtraToCopy(setId, slot.key, c.id, meta);
+                    celebrateOwned({ price: slot.price, origin });
+                  }
                 }}
               >
                 Move an extra into {c.name}

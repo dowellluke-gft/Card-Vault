@@ -9,6 +9,7 @@ import { useSealedMany } from '../lib/useSealed';
 import { SUBSETS, SUBSET_PARENT } from '../data/subsets';
 import { SetLogo } from './SetLogo';
 import { HomeSummary } from './HomeSummary';
+import { openScanCards } from '../lib/scan/open';
 import { GlobalSearch } from './search/GlobalSearch';
 
 export function Library() {
@@ -72,6 +73,9 @@ export function Library() {
         <h1>Library</h1>
         <span className="muted small">{catalog.sets.length} sets · grouped by era</span>
         <div className="spacer" />
+        <button type="button" className="btn primary" onClick={() => openScanCards()}>
+          Scan cards
+        </button>
         <GlobalSearch
           sets={catalog.sets}
           cachedSets={cached}

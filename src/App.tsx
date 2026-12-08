@@ -10,7 +10,10 @@ import { InstallHint } from './components/InstallHint';
 import { ShareInviteButton } from './components/ShareInvite';
 import { startedSetIds, useCollection, useStoreStatus } from './store/collection';
 import { pendingCount } from './store/activity';
+import { BulkPage } from './components/BulkPage';
 import { Library } from './components/Library';
+import { ScanCardsModal } from './components/scan/ScanCardsModal';
+import { openScanCards } from './lib/scan/open';
 import { Binder } from './components/Binder';
 import { ShoppingList } from './components/ShoppingList';
 import { Activity } from './components/Activity';
@@ -80,6 +83,8 @@ export function App() {
             Activity
             {toPlace > 0 && <span className="nav-badge" aria-label={`${toPlace} to place in binder`}>{toPlace > 99 ? '99+' : toPlace}</span>}
           </a>
+          <a href={href.bulk()} className={route.name === 'bulk' ? 'active' : ''}>Bulk</a>
+          <button type="button" onClick={() => openScanCards()}>Scan</button>
           <button onClick={() => setBackupOpen(true)}>Backup</button>
         </nav>
         <ShareInviteButton />
@@ -110,12 +115,15 @@ export function App() {
           <ShoppingList />
         ) : route.name === 'activity' ? (
           <Activity />
+        ) : route.name === 'bulk' ? (
+          <BulkPage />
         ) : (
           <Library />
         )}
         {route.name === 'join' && <JoinInvite code={route.code} />}
       </main>
       {backupOpen && <BackupModal onClose={() => setBackupOpen(false)} />}
+      <ScanCardsModal />
       <ConfirmHost />
       <ToastHost />
       <footer className="footer">

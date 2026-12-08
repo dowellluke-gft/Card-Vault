@@ -953,3 +953,69 @@ h2 { font-size: 18px; }
       0 0 0 1px var(--hl-missing-ring-soft);
   }
 }
+
+/* ---------- Scan cards & bulk ---------- */
+.scan-privacy { margin-top: 0; }
+.scan-capture { display: flex; flex-direction: column; gap: 10px; }
+.scan-video {
+  width: 100%; max-height: 42vh; background: #121826; border-radius: 12px; object-fit: contain;
+}
+.scan-video-off {
+  display: flex; align-items: center; justify-content: center; min-height: 140px; padding: 16px;
+  color: #d5dbe8; text-align: center; font-size: 14px;
+}
+.scan-drop {
+  margin-top: 12px; border: 1.5px dashed #cfcbc2; border-radius: 12px; padding: 16px; text-align: center; color: var(--ink-2);
+}
+.scan-drop.on { border-color: var(--brand); background: #f4f7fc; }
+.scan-queue { list-style: none; display: flex; gap: 8px; overflow-x: auto; padding: 10px 0; margin: 0; }
+.scan-queue li { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 64px; opacity: 0.55; }
+.scan-queue li.on { opacity: 1; }
+.scan-queue img, .scan-ph.sm { width: 42px; height: 58px; object-fit: cover; border-radius: 4px; background: #e3e6eb; }
+.scan-queue-n { font-size: 11px; color: var(--ink-3); }
+.scan-wait { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; }
+.scan-wait-img { width: min(220px, 70%); border-radius: 10px; }
+.scan-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+.scan-compare figure { margin: 0; }
+.scan-compare img, .scan-ph { width: 100%; border-radius: 10px; background: #e3e6eb; aspect-ratio: 63 / 88; object-fit: contain; }
+.scan-ph { display: flex; align-items: center; justify-content: center; color: var(--ink-3); font-size: 12px; }
+.scan-compare figcaption { text-align: center; font-size: 12px; color: var(--ink-3); margin-top: 4px; }
+.scan-fields { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.scan-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 650; color: var(--ink-2); flex: 1 1 90px; }
+.scan-fields .scan-name { flex: 2 1 160px; }
+.scan-fields .input, .scan-fields .select { width: 100%; }
+.scan-matches { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.scan-match {
+  display: flex; gap: 10px; align-items: center; width: 100%; text-align: left;
+  padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); cursor: pointer;
+}
+.scan-match.on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+.scan-match img { width: 36px; height: 50px; object-fit: cover; border-radius: 4px; background: #e3e6eb; }
+.scan-match b { display: block; }
+.scan-variants { margin: 8px 0; }
+.scan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.scan-actions .btn { min-height: 44px; }
+.scan-confidence { margin: 0 0 8px; white-space: normal; line-height: 1.35; }
+.scan-summary ul { margin: 8px 0 12px; padding-left: 18px; }
+.your-card { margin-top: 16px; }
+.your-card-shot { border: 0; padding: 0; background: none; cursor: pointer; border-radius: 10px; }
+.your-card-shot img, .your-card-full { width: min(220px, 100%); border-radius: 10px; background: #e3e6eb; }
+.your-card-full { margin: 8px 0; }
+.bulk-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.bulk-row { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px; padding: 12px; align-items: start; }
+.bulk-art { position: relative; width: 72px; }
+.bulk-art img { width: 72px; border-radius: 6px; background: #e3e6eb; }
+.bulk-photo { position: absolute; right: -6px; bottom: -6px; width: 36px !important; border: 2px solid #fff; box-shadow: var(--shadow); }
+.bulk-note { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.bulk-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.bulk-qty { display: flex; align-items: center; gap: 8px; }
+.bulk-qty span { min-width: 1.5em; text-align: center; font-weight: 700; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;
+}
+@media (max-width: 640px) {
+  .scan-actions .btn { flex: 1 1 100%; }
+  .bulk-row { grid-template-columns: 56px 1fr; }
+  .bulk-art, .bulk-art img { width: 56px; }
+  .bulk-actions { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
+}

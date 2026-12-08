@@ -12,6 +12,7 @@ import { activityForSlot, activityKindLabel } from '../store/activity';
 import { Modal } from './Modal';
 import { CopiesEditor } from './CopiesEditor';
 import { ChevronLeft, ChevronRight, ExternalIcon } from './Icons';
+import { YourCardPhoto } from './YourCardPhoto';
 
 export function CardDetail({
   setId,
@@ -237,6 +238,8 @@ export function CardDetail({
               <a className="btn small ghost" href={links.tcgplayerSearch} target="_blank" rel="noopener noreferrer">TCGplayer search <ExternalIcon /></a>
             )}
           </div>
+
+          <YourCardPhoto setId={setId} slotKey={slot.key} cardName={slot.name} />
 
           <h3 className="dh">Your copies — {slot.variantLabel}</h3>
           <CopiesEditor setId={setId} setName={data.name} sc={sc} slot={slot} />

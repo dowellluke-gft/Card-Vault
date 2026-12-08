@@ -1,5 +1,6 @@
 // Converts one TCGdex card into binder slots (one per variant), fixing gaps in variant data
 // using the TCGplayer price keys, and choosing the correct market price per variant.
+import { isJumboSlot } from '../lib/jumbo';
 import type { TdCard } from './tcgdex';
 import { cardImage } from './tcgdex';
 import type { Slot } from './types';
@@ -188,7 +189,7 @@ export function sortSlots(slots: Slot[], isPromoSet: boolean, order: 'card' | 's
     if (a.promoGroup && a.promoGroup === b.promoGroup && a.listOrder != null && b.listOrder != null && a.listOrder !== b.listOrder)
       return a.listOrder - b.listOrder;
     // Jumbo promos don't fit a binder pocket, so they go after the regular-size promos of their group.
-    const ja = a.promo && isJumbo(a) ? 1 : 0, jb = b.promo && isJumbo(b) ? 1 : 0;
+    const ja = a.promo && isJumboSlot(a) ? 1 : 0, jb = b.promo && isJumboSlot(b) ? 1 : 0;
     if (ja !== jb) return ja - jb;
     const [ga, sa, na] = numberSortParts(a.localId);
     const [gb, sb, nb] = numberSortParts(b.localId);
@@ -198,10 +199,6 @@ export function sortSlots(slots: Slot[], isPromoSet: boolean, order: 'card' | 's
     if (a.cardId !== b.cardId) return a.cardId < b.cardId ? -1 : 1;
     return a.sort - b.sort;
   });
-}
-
-function isJumbo(s: Slot) {
-  return /(^|\.)jumbo(\.|$)/.test(s.variantKey);
 }
 
 /** Some card numbers arrive URL-encoded (e.g. the Unown "?" card as %3F). */

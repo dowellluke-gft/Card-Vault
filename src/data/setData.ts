@@ -3,6 +3,7 @@ import { cacheGet, cacheSet } from './cache';
 import { mapPool } from './http';
 import { fillMissingPrices } from './pokemontcg';
 import { buildSlots, sortSlots } from './buildSlots';
+import { isJumboSlot } from '../lib/jumbo';
 import { applyCardArt } from './images';
 import { logoImage, td, withTcgplayerImages } from './tcgdex';
 import { fillFromTcgplayer, priceByProductId } from './tcgplayerPrices';
@@ -26,6 +27,8 @@ export async function getCachedSet(id: string): Promise<SetData | undefined> {
   const s = await cacheGet<SetData>(key(id));
   if (!s || s.schema !== SET_SCHEMA) return undefined;
   applyCardArt(s.slots);
+  // Prefer jumbo TCGplayer photos (they already carry the OVERSIZE CARD watermark).
+  withTcgplayerImages(s.slots);
   return s;
 }
 
@@ -207,7 +210,7 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
       section: 3,
       addedFrom: list.fromSet,
       promoSource: p.source,
-      promoGroup: list.jumboGroup && /(^|\.)jumbo(\.|$)/.test(sl.variantKey) ? list.jumboGroup : list.group,
+      promoGroup: list.jumboGroup && isJumboSlot(sl) ? list.jumboGroup : list.group,
       listOrder: i,
     });
     if (p.fixed) {

@@ -4,7 +4,9 @@ import type { Slot } from '../data/types';
 import type { Condition } from '../store/types';
 import { money } from '../lib/format';
 import { originFromEvent, type CelebrateOrigin } from '../lib/celebration';
+import { isJumboSlot, needsOversizeOverlay } from '../lib/jumbo';
 import { shortCopyLabel } from '../store/stats';
+import { OversizeBanner } from './OversizeBanner';
 
 export type PocketCopyChip = { id: string; name: string; owned: boolean };
 
@@ -36,7 +38,9 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
   const hasArt = Boolean(src && !imgFailed);
   // Missing-with-art: show the card image itself (not the text overlay that used to sit on ultra-faded art).
   const showPlaceholder = state === 'partial' || !hasArt;
-  const title = `#${slot.localId} ${slot.name}${slot.subset ? ` (${slot.subset})` : ''} — ${slot.variantLabel}${slot.price != null ? ` — ${money(slot.price)}` : ''}`;
+  const jumbo = isJumboSlot(slot);
+  const showOversize = needsOversizeOverlay(slot);
+  const title = `#${slot.localId} ${slot.name}${slot.subset ? ` (${slot.subset})` : ''} — ${slot.variantLabel}${jumbo ? ' — Oversized' : ''}${slot.price != null ? ` — ${money(slot.price)}` : ''}`;
   const allLabel =
     mode.kind === 'all'
       ? mode.copies.map((c) => `${c.name}: ${c.owned ? 'owned' : 'missing'}`).join('; ')
@@ -44,7 +48,7 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
 
   return (
     <div
-      className={`pocket ${state}${slot.custom ? ' custom' : ''}${!src || imgFailed ? ' noimg' : ''}${mode.kind === 'all' ? ' multi' : ''}`}
+      className={`pocket ${state}${slot.custom ? ' custom' : ''}${!src || imgFailed ? ' noimg' : ''}${mode.kind === 'all' ? ' multi' : ''}${jumbo ? ' jumbo' : ''}`}
       role="button"
       tabIndex={0}
       aria-label={`${title}. ${mode.kind === 'single' ? (mode.owned ? 'Owned' : 'Missing') : `${mode.have} of ${mode.total} copies. ${allLabel}`}`}
@@ -72,6 +76,8 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
             draggable={false}
           />
         )}
+        {/* Only when the source art lacks TCGplayer's baked-in OVERSIZE CARD watermark. */}
+        {showOversize && <OversizeBanner />}
       </div>
       {/* Same foil sheen on missing as on partial/owned so art treatment matches. */}
       {isFoil(slot.variantKey) && <div className="foil" aria-hidden />}

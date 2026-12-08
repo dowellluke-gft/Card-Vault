@@ -1,4 +1,5 @@
 // TCGdex (api.tcgdex.net) — primary source for sets, cards, variants and TCGplayer prices.
+import { isJumboVariantKey } from '../lib/jumbo';
 import { fetchJson } from './http';
 import type { RawVariant, TcgPricing } from './variants';
 
@@ -74,7 +75,17 @@ export const logoImage = (base: string | undefined) => (base ? `${base}.webp` : 
 export const tcgplayerImage = (productId: number | undefined) =>
   productId ? `https://tcgplayer-cdn.tcgplayer.com/product/${productId}_200w.jpg` : undefined;
 
-export function withTcgplayerImages<T extends { image?: string; tcgplayerProductId?: number }>(slots: T[]): T[] {
-  for (const s of slots) if (!s.image) s.image = tcgplayerImage(s.tcgplayerProductId);
+/**
+ * Prefer TCGplayer product photos when we have a product id and no better picture yet.
+ * Jumbo listing photos already include the OVERSIZE CARD watermark — prefer those even
+ * when a clean (non-watermarked) fallback image was filled earlier, so we don't layer a
+ * second banner on top.
+ */
+export function withTcgplayerImages<T extends { image?: string; tcgplayerProductId?: number; variantKey?: string }>(slots: T[]): T[] {
+  for (const s of slots) {
+    const jumboPhoto = s.variantKey && isJumboVariantKey(s.variantKey) ? tcgplayerImage(s.tcgplayerProductId) : undefined;
+    if (jumboPhoto) s.image = jumboPhoto;
+    else if (!s.image) s.image = tcgplayerImage(s.tcgplayerProductId);
+  }
   return slots;
 }

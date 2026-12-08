@@ -17,6 +17,9 @@ function parsed(partial: Partial<ParsedCardText>): ParsedCardText {
     prefix: '',
     total: null,
     name: null,
+    setCode: '',
+    regulationMark: '',
+    isPromo: false,
     rawNumber: '',
     rawName: '',
     ...partial,
@@ -49,10 +52,14 @@ describe('rankMatches', () => {
     expect(confidence).not.toBe('high');
   });
 
-  it('does not invent a match from a name alone when the set size is wrong', () => {
-    const { matches, confidence } = rankMatches(parsed({ number: 11, total: 165, name: 'Fennekin' }), cards);
-    expect(matches).toHaveLength(0);
-    expect(confidence).toBe('low');
+  it('keeps a clear name even when the OCR set total looks wrong (soft numbers)', () => {
+    const { matches } = rankMatches(parsed({ number: 11, total: 165, name: 'Fennekin' }), cards);
+    expect(matches.some((m) => m.card.cardId === 'fen')).toBe(true);
+  });
+
+  it('ranks a short typed name like Pika as a confirmable candidate', () => {
+    const { matches } = rankMatches(parsed({ name: 'Pika' }), cards);
+    expect(matches[0]?.card.cardId).toBe('pika');
   });
 
   it('uses the letter prefix so TG11 is not the main-set 11', () => {
@@ -92,6 +99,16 @@ describe('rankMatches', () => {
       card({ setId: '30th', setName: '30th', cardId: 'other', localId: '003', name: 'Oddish', official: 128 }),
     ]);
     expect(matches[0].card.cardId).toBe('pika');
+  });
+
+  it('separates same-number cards across sets using the printed set code', () => {
+    const pool = [
+      card({ setId: 'sv01', setName: 'SVI', cardId: 'a', localId: '093', name: 'Lucario', official: 198, abbreviation: 'SVI' }),
+      card({ setId: 'mep', setName: 'MEP Promos', cardId: 'b', localId: '093', name: 'Lucario', official: 225, abbreviation: 'MEP', isPromoSet: true }),
+    ];
+    const { matches } = rankMatches(parsed({ number: 93, setCode: 'MEP', isPromo: true, name: 'Lucario' }), pool);
+    expect(matches[0].card.cardId).toBe('b');
+    expect(matches[0].setMatch).toBe(true);
   });
 });
 

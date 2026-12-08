@@ -1,6 +1,6 @@
 // Find the card in a photo as four corners. Works on a luma buffer so tests can run without a DOM.
 
-import { clamp01, fullFrameQuad, orderQuad, type Point, type Quad } from './geometry';
+import { CARD_ASPECT, clamp01, fullFrameQuad, orderQuad, type Point, type Quad } from './geometry';
 
 export interface GrayImage {
   width: number;
@@ -16,9 +16,14 @@ export interface DetectResult {
   method: 'mask' | 'full';
 }
 
+/** Prefer a slightly loose crop over clipping the name/HP band or border. */
+const OUTSET = 0.045;
+const AABB_PAD = 0.055;
+
 /**
  * Brightness segmentation against a dark (or light) border, then four extreme points
- * of the largest blob. Falls back to the full frame when the photo is already a tight crop.
+ * of the largest blob. Falls back to a padded AABB when the quad looks wrong, then
+ * the full frame when the photo is already a tight crop.
  */
 export function detectCardQuad(gray: GrayImage): DetectResult {
   const { width: w, height: h, data } = gray;
@@ -46,11 +51,52 @@ export function detectCardQuad(gray: GrayImage): DetectResult {
     return { quad: fullFrameQuad(), confidence: 0.15, method: 'full' };
   }
 
-  const corners = extremeCorners(mask, w, h, blob);
-  const quad = orderQuad(corners.map((p) => ({ x: clamp01(p.x / (w - 1)), y: clamp01(p.y / (h - 1)) })));
-  const area = quadArea(quad);
-  const conf = Math.max(0.2, Math.min(0.95, 0.35 + (1 - Math.abs(area - 0.55)) * 0.4 + (1 - Math.abs(fill - 0.45)) * 0.2));
-  return { quad, confidence: conf, method: 'mask' };
+  const extreme = extremeCorners(mask, w, h, blob);
+  const expanded = expandCorners(extreme, OUTSET, w, h);
+  const extremeQuad = orderQuad(expanded.map((p) => ({ x: clamp01(p.x / (w - 1)), y: clamp01(p.y / (h - 1)) })));
+  const extremeOk = isPlausibleCardQuad(extreme, w, h) && isPlausibleNormArea(quadArea(extremeQuad));
+
+  if (extremeOk) {
+    const area = quadArea(extremeQuad);
+    const conf = Math.max(0.25, Math.min(0.95, 0.4 + (1 - Math.abs(area - 0.5)) * 0.35 + (1 - Math.abs(fill - 0.45)) * 0.2));
+    return { quad: extremeQuad, confidence: conf, method: 'mask' };
+  }
+
+  // Extreme corners clipped a glare spike or cut into the card — use a looser AABB with margin.
+  const aabb = aabbCorners(blob, AABB_PAD, w, h);
+  const aabbQuadNorm = orderQuad(aabb.map((p) => ({ x: clamp01(p.x / (w - 1)), y: clamp01(p.y / (h - 1)) })));
+  if (isPlausibleNormArea(quadArea(aabbQuadNorm))) {
+    const area = quadArea(aabbQuadNorm);
+    const conf = Math.max(0.2, Math.min(0.8, 0.3 + (1 - Math.abs(area - 0.5)) * 0.3));
+    return { quad: aabbQuadNorm, confidence: conf, method: 'mask' };
+  }
+
+  return { quad: fullFrameQuad(), confidence: 0.12, method: 'full' };
+}
+
+/** True when a pixel-space quad looks like a Pokémon card (loose on purpose). */
+export function isPlausibleCardQuad(corners: Point[], width: number, height: number): boolean {
+  if (corners.length !== 4 || width < 1 || height < 1) return false;
+  const [tl, tr, br, bl] = orderQuad(corners);
+  const topW = dist(tl, tr);
+  const botW = dist(bl, br);
+  const leftH = dist(tl, bl);
+  const rightH = dist(tr, br);
+  const avgW = (topW + botW) / 2;
+  const avgH = (leftH + rightH) / 2;
+  if (avgW < 8 || avgH < 8) return false;
+  const aspect = avgW / avgH;
+  const ratio = aspect / CARD_ASPECT;
+  // Prefer slightly wrong aspect over rejecting a usable crop; only bail on extremes.
+  if (ratio < 0.55 || ratio > 1.55) return false;
+  // Reject wildly skewed quads (one side collapsed).
+  if (Math.min(topW, botW) / Math.max(topW, botW) < 0.45) return false;
+  if (Math.min(leftH, rightH) / Math.max(leftH, rightH) < 0.45) return false;
+  return true;
+}
+
+function isPlausibleNormArea(area: number) {
+  return area >= 0.1 && area <= 0.9;
 }
 
 function sampleBorder(data: Uint8Array | Uint8ClampedArray, w: number, h: number) {
@@ -142,14 +188,44 @@ function extremeCorners(mask: Uint8Array, w: number, _h: number, blob: BlobInfo)
     }
   }
 
-  // Nudge slightly inward so the warp keeps the printed border.
-  const cx = (blob.minX + blob.maxX) / 2;
-  const cy = (blob.minY + blob.maxY) / 2;
-  const inset = (p: { x: number; y: number }) => ({
-    x: p.x + (cx - p.x) * 0.02,
-    y: p.y + (cy - p.y) * 0.02,
-  });
-  return [inset(tl), inset(tr), inset(br), inset(bl)];
+  return [
+    { x: tl.x, y: tl.y },
+    { x: tr.x, y: tr.y },
+    { x: br.x, y: br.y },
+    { x: bl.x, y: bl.y },
+  ];
+}
+
+/** Push corners outward from the centroid so the warp keeps the printed border + a small margin. */
+function expandCorners(corners: Point[], outset: number, w: number, h: number): Point[] {
+  const cx = corners.reduce((s, p) => s + p.x, 0) / corners.length;
+  const cy = corners.reduce((s, p) => s + p.y, 0) / corners.length;
+  return corners.map((p) => ({
+    x: Math.max(0, Math.min(w - 1, p.x + (p.x - cx) * outset)),
+    y: Math.max(0, Math.min(h - 1, p.y + (p.y - cy) * outset)),
+  }));
+}
+
+/** Axis-aligned box around the blob with padding — safer than a clipped extreme-corner quad. */
+function aabbCorners(blob: BlobInfo, padFrac: number, w: number, h: number): Point[] {
+  const bw = Math.max(1, blob.maxX - blob.minX);
+  const bh = Math.max(1, blob.maxY - blob.minY);
+  const padX = bw * padFrac + 2;
+  const padY = bh * padFrac + 2;
+  const minX = Math.max(0, blob.minX - padX);
+  const minY = Math.max(0, blob.minY - padY);
+  const maxX = Math.min(w - 1, blob.maxX + padX);
+  const maxY = Math.min(h - 1, blob.maxY + padY);
+  return [
+    { x: minX, y: minY },
+    { x: maxX, y: minY },
+    { x: maxX, y: maxY },
+    { x: minX, y: maxY },
+  ];
+}
+
+function dist(a: Point, b: Point) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
 function quadArea(quad: Quad) {

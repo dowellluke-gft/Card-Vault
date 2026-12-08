@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { fixOcrDigits, isPlausibleCardName, parseCardOcr, parseName, parsedFromFields } from './parseOcr';
+import {
+  fixOcrDigits,
+  isPlausibleCardName,
+  isPlausibleCollectorField,
+  parseCardOcr,
+  parseName,
+  parsedFromFields,
+} from './parseOcr';
 
 describe('parseCardOcr', () => {
   it('reads a clean collector number and name', () => {
@@ -90,5 +97,22 @@ describe('parseCardOcr', () => {
     expect(parsed.total).toBe(86);
     expect(parsed.name).toBe('Fennekin');
     expect(parsedFromFields('TG05', 'TG30', 'Ralts').prefix).toBe('TG');
+  });
+
+  it('rejects OCR junk like REAT11 instead of treating it as a collector number', () => {
+    const parsed = parseCardOcr({ numberText: 'REAT11', nameText: 'Pika' });
+    expect(parsed.number).toBeNull();
+    expect(parsed.prefix).toBe('');
+    expect(parsed.total).toBeNull();
+    expect(isPlausibleCollectorField('REAT11')).toBe(false);
+    expect(isPlausibleCollectorField('025')).toBe(true);
+    expect(isPlausibleCollectorField('TG11')).toBe(true);
+  });
+
+  it('still accepts a clean lone number when glare ate the slash total', () => {
+    const parsed = parseCardOcr({ numberText: '025', nameText: 'Pikachu' });
+    expect(parsed.number).toBe(25);
+    expect(parsed.total).toBeNull();
+    expect(parsed.name).toBe('Pikachu');
   });
 });

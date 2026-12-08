@@ -5,7 +5,7 @@ import { celebrateOwned } from '../../lib/celebration';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { loadCardVariants, lookupRanked } from '../../lib/scan/lookup';
 import { canAutoAdd, preferredVariant, type MatchConfidence, type RankedMatch } from '../../lib/scan/match';
-import { isPlausibleCardName, parsedFromFields, type ParsedCardText } from '../../lib/scan/parseOcr';
+import { isPlausibleCardName, isPlausibleCollectorField, parsedFromFields, type ParsedCardText } from '../../lib/scan/parseOcr';
 import { binderPhotoId, removeCardPhoto, saveCardPhoto } from '../../lib/scan/photos';
 import { scanDestination } from '../../lib/scan/destination';
 import type { Quad } from '../../lib/scan/geometry';
@@ -71,6 +71,7 @@ export function ScanConfirm({
   const [variantError, setVariantError] = useState<string | null>(null);
   const [variantTry, setVariantTry] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [artCanvas, setArtCanvas] = useState<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     setNumber(initialNumber(initial));
@@ -80,13 +81,39 @@ export function ScanConfirm({
 
   useEffect(() => setDraftQuad(quad), [quad]);
 
+  // Build a small canvas of the flattened photo for perceptual art ranking.
+  useEffect(() => {
+    let alive = true;
+    const img = new Image();
+    img.onload = () => {
+      if (!alive) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(256, img.naturalWidth || 256);
+      canvas.height = Math.min(356, img.naturalHeight || 356);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) {
+        setArtCanvas(null);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      setArtCanvas(canvas);
+    };
+    img.onerror = () => {
+      if (alive) setArtCanvas(null);
+    };
+    img.src = previewUrl;
+    return () => {
+      alive = false;
+    };
+  }, [previewUrl]);
+
   useEffect(() => {
     const parsed = parsedFromFields(numberFromKey(debouncedKey), totalFromKey(debouncedKey), nameFromKey(debouncedKey));
     if (!catalog) return;
     let alive = true;
     setSearching(true);
     setSearchError(null);
-    void lookupRanked(catalog.sets, parsed, new Set(Object.keys(collection.sets)))
+    void lookupRanked(catalog.sets, parsed, new Set(Object.keys(collection.sets)), artCanvas)
       .then((ranked) => {
         if (!alive) return;
         setMatches(ranked.matches);
@@ -103,7 +130,7 @@ export function ScanConfirm({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedKey, catalog]);
+  }, [debouncedKey, catalog, artCanvas]);
 
   const selected = matches.find((m) => m.card.cardId === selectedId) ?? matches[0] ?? null;
 
@@ -188,14 +215,36 @@ export function ScanConfirm({
 
       <div className="scan-compare">
         <figure>
-          {artwork ? <img src={artwork} alt={`${selected?.card.name ?? 'Card'} artwork`} /> : <div className="scan-ph">No artwork yet</div>}
-          <figcaption>Our artwork</figcaption>
-        </figure>
-        <figure>
           <img src={previewUrl} alt="Your flattened card photo" />
           <figcaption>Your photo</figcaption>
         </figure>
+        <figure>
+          {artwork ? <img src={artwork} alt={`${selected?.card.name ?? 'Card'} artwork`} /> : <div className="scan-ph">No artwork yet</div>}
+          <figcaption>Selected match</figcaption>
+        </figure>
       </div>
+
+      {matches.length > 0 && (
+        <div className="scan-visual-picks" role="listbox" aria-label="Visual card matches">
+          {matches.slice(0, 5).map((match) => (
+            <button
+              key={`vis-${match.card.cardId}`}
+              type="button"
+              role="option"
+              aria-selected={match.card.cardId === selected?.card.cardId}
+              className={`scan-visual-pick${match.card.cardId === selected?.card.cardId ? ' on' : ''}`}
+              onClick={() => pickCard(match)}
+              title={`${match.card.name} · ${match.card.setName}`}
+            >
+              {match.card.image ? <img src={match.card.image} alt="" /> : <span className="scan-ph sm" />}
+              <span className="scan-visual-label">
+                #{match.card.localId}
+                {match.artScore != null && match.artScore >= 0.4 ? ` · art ${Math.round(match.artScore * 100)}%` : ''}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="scan-crop-tools">
         <label className="check-row" style={{ marginBottom: 0 }}>
@@ -265,6 +314,7 @@ export function ScanConfirm({
               </b>
               <span className="muted small">
                 {match.card.setName}
+                {match.artScore != null && match.artScore >= 0.45 ? ` · art ${Math.round(match.artScore * 100)}%` : ''}
                 {match.nameScore < 0.45 ? ' · name was hard to read' : ''}
               </span>
             </span>
@@ -339,13 +389,18 @@ export function ScanConfirm({
 
 function cleanInitialName(name: string | null | undefined) {
   if (!name) return '';
-  return isPlausibleCardName(name) ? name : '';
+  if (!isPlausibleCardName(name)) return '';
+  // Don't prefill tiny OCR crumbs ("cic"); the user can still type a short real name.
+  if ((name.match(/[A-Za-zÀ-ÿ]/g)?.length ?? 0) < 4) return '';
+  return name;
 }
 
 function initialNumber(parsed: ParsedCardText) {
   if (parsed.number == null) return '';
   const digits = String(parsed.number);
-  return parsed.prefix ? `${parsed.prefix}${digits}` : digits;
+  const value = parsed.prefix ? `${parsed.prefix}${digits}` : digits;
+  // Soft OCR numbers: never prefill junk like REAT11 into the Number field.
+  return isPlausibleCollectorField(value) ? value : '';
 }
 
 function numberFromKey(key: string) {

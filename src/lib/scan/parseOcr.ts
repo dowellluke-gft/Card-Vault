@@ -33,6 +33,34 @@ const DIGIT_FIX: Record<string, string> = {
 /** Prefixes OCR often invents from nearby words ("No.", "HP"). */
 const IGNORE_PREFIX = new Set(['NO', 'HP', 'LV', 'N', 'ILLUS', 'ILL']);
 
+/**
+ * Real collector-number letter prefixes (TG11, GG14, …). Longer OCR soup like
+ * REAT11 is rejected unless it matches one of these (or a short 1–2 letter code).
+ */
+const KNOWN_NUMBER_PREFIX = new Set([
+  'TG',
+  'GG',
+  'SV',
+  'SM',
+  'XY',
+  'BW',
+  'RC',
+  'SH',
+  'DP',
+  'EX',
+  'PL',
+  'PR',
+  'BS',
+  'TR',
+  'SI',
+  'HF',
+  'SW',
+  'PK',
+  'AR',
+  'ASR',
+  'SIR',
+]);
+
 const FRACTION_SOURCE =
   '([A-Za-z]{0,4})?\\s*([0-9OoQDILl|iZzSsGB]{1,3})\\s*[\\/\\\\|]\\s*([A-Za-z]{0,4})?\\s*([0-9OoQDILl|iZzSsGB]{2,3})';
 
@@ -108,7 +136,34 @@ function cleanPrefix(raw: string): string {
   if (!prefix || IGNORE_PREFIX.has(prefix)) return '';
   // A single O/I/S glued to the number is a misread digit (011 → O11), not a set code.
   if (prefix.length === 1 && 'OQDIZSBGL'.includes(prefix)) return '';
+  if (!isKnownNumberPrefix(prefix)) return '';
   return prefix;
+}
+
+/** Accept real set codes; reject OCR junk glued to digits (REAT11, SRR25). */
+export function isKnownNumberPrefix(prefix: string): boolean {
+  const p = prefix.toUpperCase().replace(/[^A-Z]/g, '');
+  if (!p) return false;
+  if (KNOWN_NUMBER_PREFIX.has(p)) return true;
+  // Short codes (A, B, …) show up on a few promo prints; keep them soft-eligible.
+  return p.length >= 1 && p.length <= 2;
+}
+
+/**
+ * True when a confirm-field Number value looks like digits (or a known prefix + digits),
+ * not OCR soup. Used so junk like REAT11 is never prefilled.
+ */
+export function isPlausibleCollectorField(value: string): boolean {
+  const raw = value.trim();
+  if (!raw) return false;
+  const match = raw.match(/^([A-Za-z]{0,4})?\s*([0-9OoQDILl|iZzSsGB]{1,3})$/);
+  if (!match) return false;
+  const prefixRaw = (match[1] ?? '').toUpperCase().replace(/[^A-Z]/g, '');
+  if (prefixRaw && !isKnownNumberPrefix(prefixRaw)) return false;
+  const digits = fixOcrDigits(match[2] ?? '');
+  if (!/^\d{1,3}$/.test(digits)) return false;
+  const n = Number(digits);
+  return Number.isFinite(n) && n >= 1 && n <= 400;
 }
 
 function stripFractions(text: string): string {
@@ -122,18 +177,24 @@ function findLoneNumber(text: string): { number: number; prefix: string } | null
   for (const match of text.matchAll(re)) {
     const token = match[2] ?? '';
     if (token.length < 2 || token.length > 3) continue;
+    const glued = (match[1] ?? '').toUpperCase().replace(/[^A-Z]/g, '');
+    // "REAT11" / "Pika25" — letters fused onto digits without a real set code. Soft-skip.
+    if (glued && !isKnownNumberPrefix(glued)) continue;
     const prefix = cleanPrefix(match[1] ?? '');
-    const number = Number(fixOcrDigits(token));
+    const digits = fixOcrDigits(token);
+    if (!/^\d+$/.test(digits)) continue;
+    const number = Number(digits);
     if (!Number.isFinite(number) || number < 1 || number > 400) continue;
     // Ignore HP-like leftovers that are not collector numbers.
     if (number >= 40 && number <= 99 && !prefix && !/\//.test(text)) continue;
+    // A lone 100+ without a slash is almost always a misread set total (e.g. 165), not a secret rare.
+    if (number > 99 && !prefix) continue;
     hits.push({ number, prefix, index: match.index ?? 0 });
   }
   if (!hits.length) return null;
   hits.sort((a, b) => a.index - b.index);
   return hits[hits.length - 1];
 }
-
 export function parseName(text: string): string | null {
   if (!text.trim()) return null;
   let best: string | null = null;

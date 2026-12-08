@@ -22,6 +22,8 @@ export interface RankedMatch {
   /** 0–1, higher is better. */
   score: number;
   nameScore: number;
+  /** Optional perceptual-art similarity when a flattened photo was available. */
+  artScore?: number;
   numberMatch: boolean;
   totalMatch: boolean;
 }
@@ -62,22 +64,23 @@ export function rankMatches(parsed: ParsedCardText, cards: MatchCard[]): { match
   for (const card of cards) {
     const id = localIdParts(card.localId);
     if (!id) continue;
-    const strictNumber = parsed.number != null && parsed.total != null;
-    const numberMatch = strictNumber && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
-    const softNumber = !strictNumber && parsed.number != null && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
+    const hasFraction = parsed.number != null && parsed.total != null;
+    const numberMatch = hasFraction && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
+    // Lone OCR numbers are soft hints only — glare often invents digits, so never hard-filter on them.
+    const softNumber = parsed.number != null && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
     const totalMatch = parsed.total != null && (card.official === parsed.total || card.total === parsed.total);
-    // A full printed fraction must match. A lone number (glare ate the slash) is only a soft hint —
-    // real camera photos often invent a stray digit, and a good name should still surface.
-    if (strictNumber && !numberMatch) continue;
-    if (parsed.total != null && !totalMatch) continue;
+    // A full printed fraction is a strong signal but not exclusive when the name is clear
+    // (holo glare commonly corrupts the slash total). Prefer matching rows, still keep name hits.
+    if (hasFraction && !numberMatch && !(parsed.name && bestNameScore(parsed.name, card.name) >= 0.85)) continue;
+    if (parsed.total != null && !totalMatch && !(parsed.name && bestNameScore(parsed.name, card.name) >= 0.85)) continue;
     const nameScore = parsed.name ? bestNameScore(parsed.name, card.name) : 0;
-    if (parsed.number == null && parsed.total == null && nameScore < 0.72) continue;
+    if (parsed.number == null && parsed.total == null && nameScore < 0.55) continue;
     if (parsed.number == null && parsed.total == null && !parsed.name) continue;
 
     let score = nameScore * 0.5;
-    if (numberMatch) score += 0.35;
-    else if (softNumber) score += 0.12;
-    if (totalMatch) score += 0.2;
+    if (numberMatch) score += 0.3;
+    else if (softNumber && !hasFraction) score += 0.1;
+    if (totalMatch) score += 0.18;
     if (nameScore >= 0.85) score += 0.08;
     if (parsed.prefix && id.prefix === parsed.prefix) score += 0.05;
     if (!parsed.prefix && id.prefix) score -= 0.05;

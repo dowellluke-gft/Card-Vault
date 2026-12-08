@@ -7,11 +7,13 @@ import type { SetSummary, Slot } from '../../data/types';
 import { getRemembered } from '../useSetData';
 import { artSignatureFromUrl, artSimilarity } from './artHash';
 import type { MatchCard, RankedMatch } from './match';
-import { rankMatches } from './match';
+import { nameSimilarity, rankMatches } from './match';
 import { searchCardsByName } from './nameSearch';
 import type { ParsedCardText } from './parseOcr';
 
 const MAX_SETS = 24;
+/** How many catalog thumbs to hash when ranking by artwork (lazy + cached). */
+const ART_CANDIDATE_LIMIT = 18;
 
 /** Sets that print this total. Started binders are searched first. */
 export function candidateSets(sets: SetSummary[], parsed: ParsedCardText, startedIds?: ReadonlySet<string>): SetSummary[] {
@@ -35,7 +37,7 @@ export async function lookupCandidates(
 ): Promise<MatchCard[]> {
   const byTotal = parsed.total != null ? await loadByTotal(sets, parsed, startedIds) : [];
   if (parsed.name && parsed.name.trim().length >= 2) {
-    const named = await searchCardsByName(parsed.name, byTotal, 30);
+    const named = await searchCardsByName(parsed.name, byTotal, 40);
     const enriched = named.map((hit) => enrichSet(hit.card, sets));
     if (parsed.total != null) {
       // Prefer cards that also match the printed size when we have one.
@@ -68,6 +70,7 @@ export async function lookupRanked(
       })),
       confidence: named[0]?.score >= 0.85 ? 'medium' : 'low',
     };
+    ranked = await rankWithOptionalArt(parsed, ranked.matches.map((m) => m.card), artCanvas, ranked.matches);
   }
   return ranked;
 }
@@ -155,31 +158,117 @@ export async function loadCardVariants(cardId: string, isPromoSet: boolean): Pro
 }
 
 /**
- * Rank OCR matches, then optionally nudge with a cheap art hash against a few
- * thumbnail URLs (never more than a handful of downloads).
+ * Rank OCR / name matches, then blend in perceptual art similarity against catalog
+ * thumbnails (lazy-loaded, cached). Returns the top 5 for tap-to-confirm.
  */
 export async function rankWithOptionalArt(
   parsed: ParsedCardText,
   cards: MatchCard[],
   artCanvas?: HTMLCanvasElement | null,
+  preRanked?: RankedMatch[],
 ): Promise<{ matches: RankedMatch[]; confidence: ReturnType<typeof rankMatches>['confidence'] }> {
-  const ranked = rankMatches(parsed, cards);
-  if (!artCanvas || ranked.matches.length === 0) return ranked;
+  const ranked = preRanked
+    ? { matches: [...preRanked], confidence: confidenceFrom(preRanked) }
+    : rankMatches(parsed, cards);
+  if (!artCanvas) return { matches: ranked.matches.slice(0, 5), confidence: ranked.confidence };
+
   try {
     const { artSignatureFromCanvas } = await import('./artHash');
     const probe = artSignatureFromCanvas(artCanvas);
-    const top = ranked.matches.slice(0, 6);
-    const scored = await mapPool(top, 3, async (match) => {
-      if (!match.card.image) return { match, art: 0 };
-      const sig = await artSignatureFromUrl(match.card.image);
-      return { match, art: sig ? artSimilarity(probe, sig) : 0 };
+    // Prefer already-ranked rows; fill from the wider candidate pool for name+art search.
+    const pool = uniqueById([
+      ...ranked.matches.map((m) => m.card),
+      ...cards.filter((c) => c.image),
+    ]).slice(0, ART_CANDIDATE_LIMIT);
+
+    const scored = await mapPool(pool, 4, async (card) => {
+      const prior = ranked.matches.find((m) => m.card.cardId === card.cardId);
+      if (!card.image) {
+        return {
+          card,
+          nameScore: prior?.nameScore ?? 0,
+          art: 0,
+          numberMatch: prior?.numberMatch ?? false,
+          totalMatch: prior?.totalMatch ?? false,
+          base: prior?.score ?? 0,
+        };
+      }
+      const sig = await artSignatureFromUrl(card.image);
+      const art = sig ? artSimilarity(probe, sig) : 0;
+      return {
+        card,
+        nameScore: prior?.nameScore ?? nameHint(parsed.name, card.name),
+        art,
+        numberMatch: prior?.numberMatch ?? false,
+        totalMatch: prior?.totalMatch ?? false,
+        base: prior?.score ?? 0,
+      };
     });
-    for (const row of scored) {
-      if (row.art >= 0.55) row.match.score = Math.min(1, row.match.score + 0.08 * row.art);
-    }
-    ranked.matches.sort((a, b) => b.score - a.score || b.nameScore - a.nameScore);
-    return ranked;
+
+    const blended: RankedMatch[] = scored.map((row) => {
+      // Name typeahead ("Pika") + visual similarity; OCR number stays a soft bonus only.
+      const nameWeight = parsed.name && parsed.name.trim().length >= 2 && parsed.total == null ? 0.42 : 0.35;
+      const artWeight = parsed.name && parsed.name.trim().length >= 2 && parsed.total == null ? 0.48 : 0.35;
+      let score = row.base > 0 ? row.base * 0.55 : 0;
+      score += row.nameScore * nameWeight;
+      score += row.art * artWeight;
+      if (row.numberMatch) score += 0.08;
+      if (row.totalMatch) score += 0.06;
+      if (row.art >= 0.7 && row.nameScore >= 0.45) score += 0.06;
+      return {
+        card: row.card,
+        score: round(Math.max(0, Math.min(1, score))),
+        nameScore: round(row.nameScore),
+        artScore: round(row.art),
+        numberMatch: row.numberMatch,
+        totalMatch: row.totalMatch,
+      };
+    });
+
+    blended.sort(
+      (a, b) =>
+        b.score - a.score ||
+        (b.artScore ?? 0) - (a.artScore ?? 0) ||
+        b.nameScore - a.nameScore ||
+        a.card.setName.localeCompare(b.card.setName),
+    );
+    const matches = blended.filter((m) => m.score >= 0.28 || (m.artScore ?? 0) >= 0.55 || m.nameScore >= 0.55).slice(0, 5);
+    // If filters emptied a weak list, still show the top visual/name rows.
+    const final = matches.length ? matches : blended.slice(0, 5);
+    return { matches: final, confidence: confidenceFrom(final) };
   } catch {
-    return ranked;
+    return { matches: ranked.matches.slice(0, 5), confidence: ranked.confidence };
   }
+}
+
+function nameHint(read: string | null | undefined, cardName: string) {
+  if (!read) return 0;
+  return nameSimilarity(read, cardName);
+}
+
+function uniqueById(cards: MatchCard[]): MatchCard[] {
+  const seen = new Set<string>();
+  const out: MatchCard[] = [];
+  for (const card of cards) {
+    if (seen.has(card.cardId)) continue;
+    seen.add(card.cardId);
+    out.push(card);
+  }
+  return out;
+}
+
+function confidenceFrom(matches: RankedMatch[]): ReturnType<typeof rankMatches>['confidence'] {
+  const top = matches[0];
+  if (!top) return 'low';
+  const second = matches[1]?.score ?? 0;
+  const gap = top.score - second;
+  if (top.numberMatch && top.totalMatch && top.nameScore >= 0.8 && gap >= 0.06) return 'high';
+  if ((top.artScore ?? 0) >= 0.75 && top.nameScore >= 0.55 && gap >= 0.04) return 'medium';
+  if (top.nameScore >= 0.85 && gap >= 0.05) return 'medium';
+  if (top.numberMatch && top.totalMatch && top.nameScore >= 0.45) return 'medium';
+  return 'low';
+}
+
+function round(n: number) {
+  return Math.round(n * 1000) / 1000;
 }

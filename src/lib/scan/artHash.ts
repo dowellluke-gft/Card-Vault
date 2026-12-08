@@ -70,7 +70,24 @@ export function artSignatureFromCanvas(canvas: HTMLCanvasElement): { hash: strin
   return { hash: averageHashFromImageData(image.data, 64, 64), hist: colorHistogram(image.data) };
 }
 
+/** Lazy cache of catalog thumbnail signatures so typeahead re-ranks stay cheap. */
+const signatureCache = new Map<string, Promise<{ hash: string; hist: number[] } | null>>();
+
 export async function artSignatureFromUrl(url: string): Promise<{ hash: string; hist: number[] } | null> {
+  let pending = signatureCache.get(url);
+  if (!pending) {
+    pending = loadArtSignature(url);
+    signatureCache.set(url, pending);
+  }
+  return pending;
+}
+
+/** Test helper — clear the in-memory thumbnail hash cache. */
+export function clearArtSignatureCache() {
+  signatureCache.clear();
+}
+
+async function loadArtSignature(url: string): Promise<{ hash: string; hist: number[] } | null> {
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
@@ -82,9 +99,11 @@ export async function artSignatureFromUrl(url: string): Promise<{ hash: string; 
       canvas.height = 64;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return null;
+      // Catalog thumbs are full-card; the probe uses ART_CROP. Hashing the full
+      // thumb at 64² is still discriminative enough for a short candidate list.
       ctx.drawImage(bitmap, 0, 0, 64, 64);
-      const image = ctx.getImageData(0, 0, 64, 64);
-      return { hash: averageHashFromImageData(image.data, 64, 64), hist: colorHistogram(image.data) };
+      const drawn = ctx.getImageData(0, 0, 64, 64);
+      return { hash: averageHashFromImageData(drawn.data, 64, 64), hist: colorHistogram(drawn.data) };
     } finally {
       bitmap.close();
     }
@@ -92,7 +111,6 @@ export async function artSignatureFromUrl(url: string): Promise<{ hash: string; 
     return null;
   }
 }
-
 /** 1 = identical art signature, 0 = unrelated. */
 export function artSimilarity(
   a: { hash: string; hist: number[] },

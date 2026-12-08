@@ -23,8 +23,11 @@ import {
   parseShoppingSortKey,
   pruneMulti,
   removeShoppingChip,
+  resetShoppingFilters,
   selectAllMulti,
   shoppingActiveChips,
+  shoppingFiltersForSession,
+  shoppingFiltersFromSession,
   shoppingSortAria,
   shoppingTotals,
   slotGroupId,
@@ -34,6 +37,8 @@ import {
   syncMultiSelection,
   toggleMulti,
   variantKind,
+  type ShoppingChipOptions,
+  type ShoppingFilterState,
   type SortableShoppingLine,
 } from './listFilters';
 
@@ -141,6 +146,91 @@ describe('syncMultiSelection + defaultShoppingFilters', () => {
     expect(d.q).toBe('');
     expect(d.sort).toBe('price-asc');
     expect(isAllSelected(d.kinds, options.kinds)).toBe(true);
+  });
+
+  it('ignores stale multi-selects (partials and __cleared__) when rehydrating from session', () => {
+    const stale: Partial<ShoppingFilterState> = {
+      sets: ['me'],
+      copies: ['Copy 2'],
+      rarities: [CLEARED_SENTINEL],
+      kinds: ['holo'],
+      groups: ['main'],
+      maxPrice: '12.5',
+      q: 'pikachu',
+      sort: 'price-desc',
+    };
+    const loaded = shoppingFiltersFromSession(stale);
+    expect(loaded.sets).toEqual([]);
+    expect(loaded.copies).toEqual([]);
+    expect(loaded.rarities).toEqual([]);
+    expect(loaded.kinds).toEqual([]);
+    expect(loaded.groups).toEqual([]);
+    expect(loaded.maxPrice).toBe('12.5');
+    expect(loaded.q).toBe('pikachu');
+    expect(loaded.sort).toBe('price-desc');
+    // Empty multi-selects then sync → All (fresh load default).
+    expect(syncMultiSelection(loaded.sets, ['30th', 'me'], [])).toEqual(['30th', 'me']);
+    expect(syncMultiSelection(loaded.rarities, ['Common', 'Rare'], [])).toEqual(['Common', 'Rare']);
+    expect(shoppingFiltersForSession({ ...loaded, sets: ['me'], rarities: [CLEARED_SENTINEL] })).toEqual({
+      maxPrice: '12.5',
+      q: 'pikachu',
+      sort: 'price-desc',
+    });
+  });
+
+  it('Reset from a heavily filtered state selects every universe option and clears chips/search/price', () => {
+    const universe: ShoppingChipOptions = {
+      sets: ['30th', 'me', 'sv3'],
+      copies: ['Copy 1', 'Copy 2', 'Copy 3'],
+      rarities: ['Common', 'Rare', 'Illustration Rare', 'Ultra Rare'],
+      kinds: ['normal', 'holo', 'reverse', 'pattern'],
+      groups: ['main', 'subset:Classic Collection', 'energy'],
+    };
+    // Simulate a heavy facet-narrowed view (what chipOptions used to be mid-filter) vs the real universe.
+    const narrowedFacet: ShoppingChipOptions = {
+      sets: universe.sets,
+      copies: ['Copy 1'],
+      rarities: ['Rare'],
+      kinds: ['holo'],
+      groups: ['main'],
+    };
+    const heavy: ShoppingFilterState = {
+      sets: ['me'],
+      copies: ['Copy 1'],
+      rarities: ['Rare'],
+      kinds: ['holo'],
+      groups: ['main'],
+      maxPrice: '8',
+      q: 'charizard',
+      sort: 'qty-desc',
+    };
+    // Bug reproduction: Reset against narrowed facets misses Ultra Rare / Copy 2 / …
+    const brokenReset = resetShoppingFilters(narrowedFacet, heavy.sort);
+    expect(isAllSelected(brokenReset.rarities, universe.rarities)).toBe(false);
+    expect(isAllSelected(brokenReset.copies, universe.copies)).toBe(false);
+
+    // Fix: Reset against the unfiltered universe (what the Reset button must use).
+    const afterReset = resetShoppingFilters(universe, heavy.sort);
+    expect(afterReset.sets).toEqual(universe.sets);
+    expect(afterReset.copies).toEqual(universe.copies);
+    expect(afterReset.rarities).toEqual(universe.rarities);
+    expect(afterReset.kinds).toEqual(universe.kinds);
+    expect(afterReset.groups).toEqual(universe.groups);
+    expect(afterReset.maxPrice).toBe('');
+    expect(afterReset.q).toBe('');
+    expect(afterReset.sort).toBe('qty-desc');
+    for (const dim of ['sets', 'copies', 'rarities', 'kinds', 'groups'] as const) {
+      expect(isAllSelected(afterReset[dim], universe[dim])).toBe(true);
+    }
+    // Chips / active count: All is the default — no multi-select chips after Reset.
+    const chips = shoppingActiveChips(afterReset, { setName: (id) => id }, universe);
+    expect(chips).toEqual([]);
+    // Characteristic matching is unrestricted under explicit All (full list shown).
+    expect(matchesMulti(afterReset.rarities, 'Ultra Rare', universe.rarities)).toBe(true);
+    expect(matchesMulti(afterReset.kinds, 'pattern', universe.kinds)).toBe(true);
+    expect(filterCopiesNeeding([{ name: 'Copy 3' }], afterReset.copies, universe.copies)).toEqual([
+      { name: 'Copy 3' },
+    ]);
   });
 
   it('explicit All still includes lines with missing rarity/variant like unrestricted', () => {
@@ -359,7 +449,7 @@ describe('totals and active chips', () => {
     expect(removeShoppingChip(filters, chips.find((c) => c.dimension === 'maxPrice')!).maxPrice).toBe('');
   });
 
-  it('collapses a full All selection to a single All chip', () => {
+  it('Activity-style chipsForDimension collapses All to one chip; shopping omits All chips', () => {
     expect(
       chipsForDimension('rarities', ['Common', 'Rare'], ['Common', 'Rare'], (r) => r, 'All rarities'),
     ).toEqual([{ key: 'rarities:all', dimension: 'rarities', value: ALL_SENTINEL, label: 'All rarities' }]);
@@ -369,19 +459,21 @@ describe('totals and active chips', () => {
       copies: ['Copy 1', 'Copy 2'],
       rarities: ['Common', 'Rare'],
     };
-    const chips = shoppingActiveChips(
-      filters,
-      { setName: (id) => id },
-      {
-        sets: ['30th'],
-        copies: ['Copy 1', 'Copy 2'],
-        rarities: ['Common', 'Rare'],
-        kinds: [],
-        groups: [],
-      },
-    );
-    expect(chips.map((c) => c.label)).toEqual(['All copies', 'All rarities']);
-    expect(removeShoppingChip(filters, chips[0]).copies).toEqual([CLEARED_SENTINEL]);
+    const options = {
+      sets: ['30th'],
+      copies: ['Copy 1', 'Copy 2'],
+      rarities: ['Common', 'Rare'],
+      kinds: [] as string[],
+      groups: [] as string[],
+    };
+    // Shopping: All is the default — no active chips (Reset bar stays clear).
+    expect(shoppingActiveChips(filters, { setName: (id) => id }, options)).toEqual([]);
+
+    // Partial still chips; removing the last value clears the dimension.
+    const partial = { ...filters, copies: ['Copy 2'] };
+    const chips = shoppingActiveChips(partial, { setName: (id) => id }, options);
+    expect(chips.map((c) => c.label)).toEqual(['Copy 2']);
+    expect(removeShoppingChip(partial, chips[0]).copies).toEqual([CLEARED_SENTINEL]);
   });
 
   it('sorts rarities by rank', () => {

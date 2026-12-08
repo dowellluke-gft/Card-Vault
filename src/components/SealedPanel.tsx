@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { SEALED_PENDING_ART, publicUrl, resolveSealedImage } from '../data/images';
 import { SEALED_KIND_ORDER, sealedKind, type SealedData, type SealedProduct } from '../data/sealed';
 import { addCustomSealed, removeCustomSealed, setSealedQty, updateCustomSealed } from '../store/collection';
 import { sealedStats } from '../store/stats';
@@ -24,9 +25,33 @@ function Qty({ value, onChange, label }: { value: number; onChange: (n: number) 
   );
 }
 
-function ProductImage({ src }: { src?: string }) {
+function ProductImage({ product }: { product?: SealedProduct }) {
+  if (!product) return <div className="sealed-img"><span>📦</span></div>;
+  const pending = publicUrl(SEALED_PENDING_ART);
+  const [src, setSrc] = useState(() => resolveSealedImage(product));
   const [failed, setFailed] = useState(false);
-  return <div className="sealed-img">{src && !failed ? <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} /> : <span>📦</span>}</div>;
+  useEffect(() => {
+    setSrc(resolveSealedImage(product));
+    setFailed(false);
+  }, [product.id, product.image]);
+  return (
+    <div className="sealed-img">
+      {src && !failed ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          onError={() => {
+            if (src !== pending) setSrc(pending);
+            else setFailed(true);
+          }}
+        />
+      ) : (
+        <span>📦</span>
+      )}
+    </div>
+  );
 }
 
 export function SealedPanel({
@@ -172,7 +197,7 @@ export function SealedPanel({
                   data-sealed-id={id}
                   className={`sealed-item card ${qty ? 'owned' : ''}${highlightId === id ? ' sealed-hit' : ''}`}
                 >
-                  <ProductImage src={p.image} />
+                  <ProductImage product={p} />
                   <div className="sealed-body">
                     <div className="sealed-name">{p.name.replace(new RegExp(`^${setName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*`, 'i'), '') || p.name}</div>
                     <div className="row" style={{ gap: 8 }}>

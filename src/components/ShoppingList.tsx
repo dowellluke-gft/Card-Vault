@@ -16,6 +16,7 @@ import {
 } from '../store/collection';
 import { copiesNeeding } from '../store/stats';
 import { binderSlots, pageBreakKeys } from '../store/binderSlots';
+import { PENDING_ART, publicUrl } from '../data/images';
 import { binderLocation, unknownLocation } from '../store/binderLocation';
 import { isShoppingDismissed } from '../store/purchase';
 import type { Slot } from '../data/types';
@@ -451,7 +452,17 @@ export function ShoppingList() {
                   <tr key={l.setId + l.slot.key}>
                     <td>
                       <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-                        {l.slot.image && <img className="thumb no-print" src={l.slot.image} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />}
+                        <img
+                          className="thumb no-print"
+                          src={publicUrl(l.slot.image || PENDING_ART)}
+                          alt=""
+                          loading="lazy"
+                          onError={(e) => {
+                            const pending = publicUrl(PENDING_ART);
+                            if (!e.currentTarget.src.endsWith('pending.webp')) e.currentTarget.src = pending;
+                            else e.currentTarget.style.visibility = 'hidden';
+                          }}
+                        />
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <b>#{l.slot.localId} {l.slot.name}</b>
                           <div className="muted small">{l.slot.rarity} · {l.slot.variantLabel}</div>

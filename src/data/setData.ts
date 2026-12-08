@@ -3,6 +3,7 @@ import { cacheGet, cacheSet } from './cache';
 import { mapPool } from './http';
 import { fillMissingPrices } from './pokemontcg';
 import { buildSlots, sortSlots } from './buildSlots';
+import { applyCardArt } from './images';
 import { logoImage, td, withTcgplayerImages } from './tcgdex';
 import { fillFromTcgplayer, priceByProductId } from './tcgplayerPrices';
 import type { SetData, SetSummary, Slot } from './types';
@@ -23,12 +24,16 @@ export type Progress = (done: number, total: number, label: string) => void;
 
 export async function getCachedSet(id: string): Promise<SetData | undefined> {
   const s = await cacheGet<SetData>(key(id));
-  return s && s.schema === SET_SCHEMA ? s : undefined;
+  if (!s || s.schema !== SET_SCHEMA) return undefined;
+  applyCardArt(s.slots);
+  return s;
 }
 
 /** A saved copy from an older app version — used only when a fresh download fails (e.g. the card database is down). */
 export async function getAnyCachedSet(id: string): Promise<SetData | undefined> {
-  return cacheGet<SetData>(key(id));
+  const s = await cacheGet<SetData>(key(id));
+  if (s) applyCardArt(s.slots);
+  return s;
 }
 
 interface PartResult {
@@ -73,11 +78,14 @@ async function loadPart(
   const setWide = setWideStamps(cards.filter((c): c is NonNullable<typeof c> => !!c));
   let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet, setWide) : reused.get(briefs[i].id) ?? []));
   if (!isPromoSet) slots = addMissingReverseHolos(slots);
+  // Known scans and stand-in frames first, so a slow card API is not required to show a picture.
+  applyCardArt(slots, { pending: false });
   // Prices are matched by card number, so each part is gap-filled against its own set.
   // Gaps are filled from TCGplayer's own daily data first, then pokemontcg.io (which can lag).
   await fillFromTcgplayer(set.id, slots);
   await fillMissingPrices(set.id, set.name, slots, set.cardCount?.total ?? briefs.length);
   withTcgplayerImages(slots);
+  applyCardArt(slots);
   if (subset) {
     slots = slots.map((sl) =>
       sl.subset
@@ -135,7 +143,7 @@ export async function fetchSet(summary: Pick<SetSummary, 'id' | 'name' | 'isProm
   onProgress?.(done, Math.max(total, done), 'Adding this set’s promos…');
   const promoSlots = await loadSetPromos(summary.id, previous);
   onProgress?.(done, Math.max(total, done), 'Sorting…');
-  const slots = sortSlots([...parts.flatMap((p) => p.slots), ...promoSlots], isPromoSet);
+  const slots = sortSlots(applyCardArt([...parts.flatMap((p) => p.slots), ...promoSlots]), isPromoSet);
   const failedIds = parts.flatMap((p) => p.failedIds);
   const stamps = new Set(parts.flatMap((p) => [...p.setWide]));
   const dates = slots.map((s) => s.priceDate).filter(Boolean) as string[];
@@ -221,15 +229,16 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
         const hit = await priceByProductId(['30th', 'mee', 'me01', 'me02', 'me03', 'me04', 'me05'], p.fixed.tcgplayerId);
         if (hit) Object.assign(slot, { price: hit.price, priceSource: 'tcgplayer' as const, priceDate: hit.date });
       }
-      return [slot];
+      return applyCardArt([slot]);
     }
     try {
       const card = await td.card(p.cardId);
       const built = buildSlots(card, true).map(tag);
+      applyCardArt(built, { pending: false });
       await fillFromTcgplayer(card.set?.id ?? promoSetId(p.cardId), built);
       await fillMissingPrices(card.set?.id ?? '', card.set?.name ?? list.fromSet, built);
       withTcgplayerImages(built);
-      return built;
+      return applyCardArt(built);
     } catch (e) {
       // Temporary failure: keep what we had last time.
       const prev = previous?.slots.filter((x) => x.cardId === p.cardId);
@@ -251,7 +260,7 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
       ];
       // Not in the card database yet — TCGplayer may already list it (price + product photo).
       await fillFromTcgplayer(promoSetId(p.cardId), placeholder);
-      return withTcgplayerImages(placeholder);
+      return applyCardArt(withTcgplayerImages(placeholder));
     }
   });
   return parts.flat();

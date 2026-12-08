@@ -128,6 +128,7 @@ export function App() {
       <ToastHost />
       <footer className="footer">
         Card data, images and prices from TCGdex (TCGplayer market prices, USD), with gaps filled from pokemontcg.io.
+        Cards that still have no scan show an art-pending frame.
         Your collection is saved in this browser, and to your account when you're signed in. Card Vault is not affiliated with Nintendo, The Pokémon Company or TCGplayer.
       </footer>
     </>

@@ -9,6 +9,7 @@ import { ownedCountFor } from '../store/stats';
 import { binderSlots } from '../store/binderSlots';
 import { removeAddedCard, setMyPrice, useCollection } from '../store/collection';
 import { activityForSlot, activityKindLabel } from '../store/activity';
+import { PENDING_ART, hiResFor, publicUrl } from '../data/images';
 import { Modal } from './Modal';
 import { CopiesEditor } from './CopiesEditor';
 import { ChevronLeft, ChevronRight, ExternalIcon } from './Icons';
@@ -43,23 +44,24 @@ export function CardDetail({
   const setSlot = (s: Slot) => setSelectedKey(s.key);
   const links = slot.addedFrom || slot.custom ? findLinks(slot, slot.addedFrom ?? data.name) : findLinks(slot, data.name, data.official);
   const [imgFailed, setImgFailed] = useState(false);
-  // TCGdex pictures end in /low.webp, pokemontcg.io ones in /small — both have a larger version.
-  const big = slot.image
-    ?.replace('/low.webp', '/high.webp')
-    .replace(/\/small$/, '/large')
-    .replace(/_200w\.jpg$/, '_in_1000x1000.jpg');
+  const [override, setOverride] = useState<string | null>(null);
+  const small = publicUrl(slot.image || PENDING_ART);
+  // TCGdex pictures end in /low.webp, pokemontcg.io ones in .png, TCGplayer ones in _200w.jpg.
+  const big = hiResFor(slot, small);
   // Show the small image straight away, then swap in the sharp one once it has downloaded.
   const [hiLoaded, setHiLoaded] = useState<string | null>(null);
   useEffect(() => {
-    if (!big) return;
+    setOverride(null);
+    if (!big || big === small) return;
     const img = new Image();
     img.onload = () => setHiLoaded(big);
     img.src = big;
     return () => {
       img.onload = null;
     };
-  }, [big]);
-  const shown = hiLoaded === big ? big : slot.image;
+  }, [big, small]);
+  const pending = publicUrl(PENDING_ART);
+  const shown = override ?? (hiLoaded === big ? big : small);
 
   // When the parent navigates to another pocket, reset variant + image state.
   useEffect(() => {
@@ -150,7 +152,15 @@ export function CardDetail({
           onTouchEnd={canNav ? onCardTouchEnd : undefined}
         >
           {shown && !imgFailed ? (
-            <img src={shown} alt={`${slot.name} card`} onError={() => setImgFailed(true)} style={{ aspectRatio: '63 / 88', background: '#e3e6eb' }} />
+            <img
+              src={shown}
+              alt={`${slot.name} card`}
+              onError={() => {
+                if (shown !== pending) setOverride(pending);
+                else setImgFailed(true);
+              }}
+              style={{ aspectRatio: '63 / 88', background: '#e3e6eb' }}
+            />
           ) : (
             <div className="pocket missing" style={{ cursor: 'default' }}>
               <div className="placeholder"><span className="num">#{slot.localId}</span><span className="nm">{slot.name}</span></div>

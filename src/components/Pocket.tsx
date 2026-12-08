@@ -1,4 +1,5 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
+import { PENDING_ART, publicUrl } from '../data/images';
 import type { Slot } from '../data/types';
 import type { Condition } from '../store/types';
 import { money } from '../lib/format';
@@ -22,11 +23,17 @@ interface Props {
 }
 
 export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, onInfo, onToggleCopy }: Props) {
+  const pending = publicUrl(PENDING_ART);
+  const [src, setSrc] = useState(() => publicUrl(slot.image));
   const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => {
+    setSrc(publicUrl(slot.image));
+    setImgFailed(false);
+  }, [slot.image, slot.key]);
   let state: 'owned' | 'partial' | 'missing';
   if (mode.kind === 'single') state = mode.owned ? 'owned' : 'missing';
   else state = mode.have >= mode.total ? 'owned' : mode.have > 0 ? 'partial' : 'missing';
-  const hasArt = Boolean(slot.image && !imgFailed);
+  const hasArt = Boolean(src && !imgFailed);
   // Missing-with-art: show the card image itself (not the text overlay that used to sit on ultra-faded art).
   const showPlaceholder = state === 'partial' || !hasArt;
   const title = `#${slot.localId} ${slot.name}${slot.subset ? ` (${slot.subset})` : ''} — ${slot.variantLabel}${slot.price != null ? ` — ${money(slot.price)}` : ''}`;
@@ -37,7 +44,7 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
 
   return (
     <div
-      className={`pocket ${state}${slot.custom ? ' custom' : ''}${!slot.image || imgFailed ? ' noimg' : ''}${mode.kind === 'all' ? ' multi' : ''}`}
+      className={`pocket ${state}${slot.custom ? ' custom' : ''}${!src || imgFailed ? ' noimg' : ''}${mode.kind === 'all' ? ' multi' : ''}`}
       role="button"
       tabIndex={0}
       aria-label={`${title}. ${mode.kind === 'single' ? (mode.owned ? 'Owned' : 'Missing') : `${mode.have} of ${mode.total} copies. ${allLabel}`}`}
@@ -52,8 +59,18 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
       }}
     >
       <div className="art">
-        {slot.image && !imgFailed && (
-          <img src={slot.image} alt="" loading="lazy" decoding="async" onError={() => setImgFailed(true)} draggable={false} />
+        {src && !imgFailed && (
+          <img
+            src={src}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={() => {
+              if (src !== pending) setSrc(pending);
+              else setImgFailed(true);
+            }}
+            draggable={false}
+          />
         )}
       </div>
       {/* Same foil sheen on missing as on partial/owned so art treatment matches. */}
@@ -72,7 +89,7 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
       )}
       <div className="top-tags">
         <span className="marks">
-          {mode.kind === 'single' && mode.owned && (!slot.image || imgFailed) && <span className="mark ok" title="You have this card">✓</span>}
+          {mode.kind === 'single' && mode.owned && (!src || imgFailed) && <span className="mark ok" title="You have this card">✓</span>}
           {extras > 0 && (
             <span className="mark spare" title={`${extras} extra (spare) ${extras === 1 ? 'copy' : 'copies'}`}>+{extras}</span>
           )}

@@ -3,8 +3,8 @@
  * Leaves updateCheck.ts (fetch index.html?v=… with cache:'no-store') working. */
 
 // Bump these when the install shell or caching policy changes so activate drops old caches.
-const SHELL = 'card-vault-shell-v3';
-const ASSETS = 'card-vault-assets-v3';
+const SHELL = 'card-vault-shell-v4';
+const ASSETS = 'card-vault-assets-v4';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -33,6 +33,11 @@ function isHashedAsset(url) {
 
 function isDataFile(url) {
   return /\/data\/(sealed|prices)\//.test(url.pathname);
+}
+
+function isLocalArt(url) {
+  // Generated stand-in cards. Cache-first; bump ASSETS above when those files change.
+  return url.pathname.includes('/art-pending/');
 }
 
 function isHtml(request, url) {
@@ -76,6 +81,11 @@ self.addEventListener('fetch', (event) => {
   // Bypass SW cache for explicit no-store (updateCheck) — still network, then refresh shell cache.
   if (request.cache === 'no-store' || request.cache === 'reload') {
     event.respondWith(networkFirst(request, SHELL, { ignoreSearch: true }));
+    return;
+  }
+
+  if (isLocalArt(url)) {
+    event.respondWith(cacheFirst(request, ASSETS));
     return;
   }
 

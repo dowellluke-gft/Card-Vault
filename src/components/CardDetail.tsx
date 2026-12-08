@@ -4,6 +4,7 @@ import type { SetCollection } from '../store/types';
 import { dateLabel, money } from '../lib/format';
 import { cardSource, findLinks } from '../lib/cardInfo';
 import { cardNavNeighbors } from '../lib/cardNav';
+import { isJumboSlot, needsOversizeOverlay } from '../lib/jumbo';
 import { useCatalog } from '../lib/useCatalog';
 import { ownedCountFor } from '../store/stats';
 import { binderSlots } from '../store/binderSlots';
@@ -13,6 +14,7 @@ import { PENDING_ART, hiResFor, publicUrl } from '../data/images';
 import { Modal } from './Modal';
 import { CopiesEditor } from './CopiesEditor';
 import { ChevronLeft, ChevronRight, ExternalIcon } from './Icons';
+import { OversizeBanner } from './OversizeBanner';
 import { YourCardPhoto } from './YourCardPhoto';
 
 export function CardDetail({
@@ -152,17 +154,21 @@ export function CardDetail({
           onTouchEnd={canNav ? onCardTouchEnd : undefined}
         >
           {shown && !imgFailed ? (
-            <img
-              src={shown}
-              alt={`${slot.name} card`}
-              onError={() => {
-                if (shown !== pending) setOverride(pending);
-                else setImgFailed(true);
-              }}
-              style={{ aspectRatio: '63 / 88', background: '#e3e6eb' }}
-            />
+            <div className="detail-art">
+              <img
+                src={shown}
+                alt={`${slot.name} card`}
+                onError={() => {
+                  if (shown !== pending) setOverride(pending);
+                  else setImgFailed(true);
+                }}
+                style={{ aspectRatio: '63 / 88', background: '#e3e6eb' }}
+              />
+              {needsOversizeOverlay(slot) && <OversizeBanner />}
+            </div>
           ) : (
-            <div className="pocket missing" style={{ cursor: 'default' }}>
+            <div className={`pocket missing${isJumboSlot(slot) ? ' jumbo' : ''}`} style={{ cursor: 'default' }}>
+              <div className="art">{needsOversizeOverlay(slot) && <OversizeBanner />}</div>
               <div className="placeholder"><span className="num">#{slot.localId}</span><span className="nm">{slot.name}</span></div>
             </div>
           )}
@@ -173,6 +179,7 @@ export function CardDetail({
             <span className="pill">{data.name}</span>
             <span className="pill">{slot.rarity}</span>
             {slot.promo && <span className="pill accent">Promo</span>}
+            {isJumboSlot(slot) && <span className="pill accent">Oversized</span>}
             {slot.subset && <span className="pill accent">{slot.subset}</span>}
           </div>
 

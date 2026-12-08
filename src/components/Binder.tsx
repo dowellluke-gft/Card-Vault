@@ -12,6 +12,12 @@ import { BackOfBinderModal } from './BackOfBinderModal';
 import { AddCardsModal } from './AddCardsModal';
 import { SealedPanel } from './SealedPanel';
 import { confirmChange, setConfirmChanges, useConfirmChanges } from '../lib/confirm';
+import {
+  celebrateOwned,
+  setCelebrationsEnabled,
+  useCelebrationsEnabled,
+  type CelebrateOrigin,
+} from '../lib/celebration';
 import { useSealed } from '../lib/useSealed';
 import { takeBinderJump } from '../lib/binderJump';
 import { ALL, defaultCopyView, ownedCountFor, resolveCopyView, type CopyView } from '../store/stats';
@@ -71,6 +77,7 @@ export function Binder({ setId }: { setId: string }) {
   const [sort, setSort] = useSessionState<Sort>(`cv:sort:${setId}`, 'set');
   const [tab, setTab] = useSessionState<'cards' | 'sealed'>(`cv:tab:${setId}`, 'cards');
   const [highlightMissing, setHighlightMissing] = useSessionState<boolean>(`cv:hl-missing:${setId}`, true);
+  const celebrationsOn = useCelebrationsEnabled();
   const sealed = useSealed(setId);
   const [rarity, setRarity] = useState('');
   const [variant, setVariant] = useState('');
@@ -196,7 +203,7 @@ export function Binder({ setId }: { setId: string }) {
   );
 
   const onClick = useCallback(
-    async (slot: Slot) => {
+    async (slot: Slot, origin?: CelebrateOrigin | null) => {
       if (view === ALL) return setPanelSlot(slot);
       const has = !!getState().sets[setId]?.owned[view]?.[slot.key];
       const copyName = getState().sets[setId]?.copies.find((c) => c.id === view)?.name ?? 'this copy';
@@ -205,12 +212,14 @@ export function Binder({ setId }: { setId: string }) {
           ? { title: 'Remove this card?', message: `Remove #${slot.localId} ${slot.name} (${slot.variantLabel}) from ${copyName}?`, confirmLabel: 'Remove', danger: true }
           : { title: 'Add this card?', message: `Add #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${copyName}? It will be marked Near Mint.`, confirmLabel: 'Add card' },
       );
-      if (ok) toggleOwned(setId, view, slot.key, slotMeta(slot));
+      if (!ok) return;
+      toggleOwned(setId, view, slot.key, slotMeta(slot));
+      if (!has) celebrateOwned({ price: slot.price, origin });
     },
     [setId, view, slotMeta],
   );
   const onToggleCopy = useCallback(
-    async (slot: Slot, copyId: string) => {
+    async (slot: Slot, copyId: string, origin?: CelebrateOrigin | null) => {
       const scNow = getState().sets[setId];
       const copyName = scNow?.copies.find((c) => c.id === copyId)?.name ?? 'this copy';
       const has = !!scNow?.owned[copyId]?.[slot.key];
@@ -219,7 +228,9 @@ export function Binder({ setId }: { setId: string }) {
           ? { title: 'Remove this card?', message: `Remove #${slot.localId} ${slot.name} (${slot.variantLabel}) from ${copyName}?`, confirmLabel: 'Remove', danger: true }
           : { title: 'Add this card?', message: `Add #${slot.localId} ${slot.name} (${slot.variantLabel}) to ${copyName}? It will be marked Near Mint.`, confirmLabel: 'Add card' },
       );
-      if (ok) toggleOwned(setId, copyId, slot.key, slotMeta(slot));
+      if (!ok) return;
+      toggleOwned(setId, copyId, slot.key, slotMeta(slot));
+      if (!has) celebrateOwned({ price: slot.price, origin });
     },
     [setId, slotMeta],
   );
@@ -373,6 +384,18 @@ export function Binder({ setId }: { setId: string }) {
             <label className="row small" style={{ gap: 5 }} title="Show an “Are you sure?” before cards are added or removed">
               <input type="checkbox" checked={askFirst} onChange={(e) => setConfirmChanges(e.target.checked)} />
               Ask before adding/removing
+            </label>
+            <label
+              className="row small"
+              style={{ gap: 5 }}
+              title="Confetti / fireworks when you mark a card owned (scaled by market value)"
+            >
+              <input
+                type="checkbox"
+                checked={celebrationsOn}
+                onChange={(e) => setCelebrationsEnabled(e.target.checked)}
+              />
+              Celebrations
             </label>
             {extraSuggestions.length > 0 && (
               <button className="btn small accent" onClick={() => setShowExtras(true)}>

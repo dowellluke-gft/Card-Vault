@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { href, useRoute } from './lib/router';
 import { BackupModal } from './components/BackupModal';
 import { useUpdateAvailable } from './lib/updateCheck';
@@ -19,8 +19,25 @@ import { rememberedSetIds, subscribeRemembered, useCachedSets } from './lib/useS
 import { useSealedMany } from './lib/useSealed';
 import { GlobalSearch } from './components/search/GlobalSearch';
 
+/** Dev-only harness — tree-shaken from production builds. */
+const DevCelebrations = import.meta.env.DEV
+  ? lazy(() => import('./components/DevCelebrations').then((m) => ({ default: m.DevCelebrations })))
+  : null;
+
+function useDevCelebrationsRoute() {
+  const [on, setOn] = useState(() => import.meta.env.DEV && /^#\/?dev\/celebrations\/?$/.test(location.hash));
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const sync = () => setOn(/^#\/?dev\/celebrations\/?$/.test(location.hash));
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  return on;
+}
+
 export function App() {
   const route = useRoute();
+  const showDevCelebrations = useDevCelebrationsRoute();
   const { saveError } = useStoreStatus();
   const collection = useCollection();
   const toPlace = pendingCount(collection.activity ?? []);
@@ -38,7 +55,7 @@ export function App() {
   const cached = useCachedSets(searchIds);
   const sealedMap = useSealedMany(searchIds);
   const headerSets = useMemo(() => catalog?.sets ?? [], [catalog]);
-  const showHeaderSearch = route.name !== 'library';
+  const showHeaderSearch = route.name !== 'library' && !showDevCelebrations;
   return (
     <>
       <header className="topbar">
@@ -82,8 +99,12 @@ export function App() {
         </div>
       )}
       {saveError && <div className="error-box" style={{ borderRadius: 0 }}>{saveError}</div>}
-      <main className={`main${route.name === 'set' ? ' binder-main' : ''}`}>
-        {route.name === 'set' ? (
+      <main className={`main${route.name === 'set' && !showDevCelebrations ? ' binder-main' : ''}`}>
+        {showDevCelebrations && DevCelebrations ? (
+          <Suspense fallback={<div className="loading">Loading…</div>}>
+            <DevCelebrations />
+          </Suspense>
+        ) : route.name === 'set' ? (
           <Binder key={route.id} setId={route.id} />
         ) : route.name === 'shopping' ? (
           <ShoppingList />

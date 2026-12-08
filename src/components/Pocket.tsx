@@ -2,6 +2,7 @@ import { memo, useState } from 'react';
 import type { Slot } from '../data/types';
 import type { Condition } from '../store/types';
 import { money } from '../lib/format';
+import { originFromEvent, type CelebrateOrigin } from '../lib/celebration';
 import { shortCopyLabel } from '../store/stats';
 
 export type PocketCopyChip = { id: string; name: string; owned: boolean };
@@ -14,10 +15,10 @@ interface Props {
   slot: Slot;
   mode: PocketMode;
   extras?: number;
-  onClick: (slot: Slot) => void;
+  onClick: (slot: Slot, origin?: CelebrateOrigin | null) => void;
   onInfo: (slot: Slot) => void;
   /** All-copies view: toggle ownership for one labeled copy without opening the panel. */
-  onToggleCopy?: (slot: Slot, copyId: string) => void;
+  onToggleCopy?: (slot: Slot, copyId: string, origin?: CelebrateOrigin | null) => void;
 }
 
 export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, onInfo, onToggleCopy }: Props) {
@@ -42,11 +43,11 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
       aria-label={`${title}. ${mode.kind === 'single' ? (mode.owned ? 'Owned' : 'Missing') : `${mode.have} of ${mode.total} copies. ${allLabel}`}`}
       title={title}
       data-slot={slot.key}
-      onClick={() => onClick(slot)}
+      onClick={(e) => onClick(slot, originFromEvent(e))}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onClick(slot);
+          onClick(slot, originFromEvent(e));
         }
       }}
     >
@@ -104,7 +105,7 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
                 aria-label={`${c.name}: ${c.owned ? 'owned' : 'missing'}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onToggleCopy?.(slot, c.id);
+                  onToggleCopy?.(slot, c.id, originFromEvent(e));
                 }}
               >
                 {shortCopyLabel(c.name, i)}

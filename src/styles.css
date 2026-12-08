@@ -1043,6 +1043,20 @@ h2 { font-size: 18px; }
 .scan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .scan-actions .btn { min-height: 44px; }
 .scan-confidence { margin: 0 0 8px; white-space: normal; line-height: 1.35; }
+.scan-crop-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0 4px; }
+.scan-adjust { margin: 8px 0 12px; }
+.scan-corners {
+  position: relative; width: min(360px, 100%); margin: 0 auto 8px; user-select: none; touch-action: none;
+}
+.scan-corners img { display: block; width: 100%; border-radius: 10px; background: #121826; }
+.scan-corners-overlay {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+}
+.scan-corner-handle {
+  position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%;
+  border: 2px solid #fff; background: #2f6fed; box-shadow: 0 2px 8px rgba(0,0,0,.35); cursor: grab; padding: 0;
+}
+.scan-corner-handle:active { cursor: grabbing; }
 .scan-summary ul { margin: 8px 0 12px; padding-left: 18px; }
 .your-card { margin-top: 16px; }
 .your-card-shot { border: 0; padding: 0; background: none; cursor: pointer; border-radius: 10px; }

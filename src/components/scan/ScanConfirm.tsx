@@ -3,11 +3,12 @@ import type { Catalog } from '../../data/types';
 import type { Slot } from '../../data/types';
 import { celebrateOwned } from '../../lib/celebration';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
-import { lookupCandidates, loadCardVariants } from '../../lib/scan/lookup';
-import { canAutoAdd, preferredVariant, rankMatches, type MatchConfidence, type RankedMatch } from '../../lib/scan/match';
-import { parsedFromFields, type ParsedCardText } from '../../lib/scan/parseOcr';
+import { loadCardVariants, lookupRanked } from '../../lib/scan/lookup';
+import { canAutoAdd, preferredVariant, type MatchConfidence, type RankedMatch } from '../../lib/scan/match';
+import { isPlausibleCardName, parsedFromFields, type ParsedCardText } from '../../lib/scan/parseOcr';
 import { binderPhotoId, removeCardPhoto, saveCardPhoto } from '../../lib/scan/photos';
 import { scanDestination } from '../../lib/scan/destination';
+import type { Quad } from '../../lib/scan/geometry';
 import { showToast } from '../../lib/toast';
 import { binderLocation } from '../../store/binderLocation';
 import { binderSlots, pageBreakKeys } from '../../store/binderSlots';
@@ -22,30 +23,43 @@ import {
 } from '../../store/collection';
 import { CONDITIONS, type CollectionState, type Condition } from '../../store/types';
 import { getRemembered } from '../../lib/useSetData';
+import { CornerAdjust } from './CornerAdjust';
 
 export function ScanConfirm({
   previewUrl,
+  rawUrl,
   stored,
   initial,
   catalog,
+  quad,
+  useOriginal,
+  onUseOriginal,
+  onApplyQuad,
   onDone,
   onSkip,
 }: {
   previewUrl: string;
+  rawUrl: string;
   stored: Blob;
   initial: ParsedCardText;
   catalog: Catalog | null | undefined;
+  quad: Quad;
+  useOriginal: boolean;
+  onUseOriginal: (on: boolean) => void;
+  onApplyQuad: (quad: Quad) => void;
   onDone: (summary: string) => void;
   onSkip: () => void;
 }) {
   const collection = useCollection();
   const [number, setNumber] = useState(initialNumber(initial));
   const [total, setTotal] = useState(initial.total != null ? String(initial.total) : '');
-  const [name, setName] = useState(initial.name ?? '');
+  const [name, setName] = useState(cleanInitialName(initial.name));
   const [note, setNote] = useState('');
   const [condition, setConditionChoice] = useState<Condition>('NM');
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [draftQuad, setDraftQuad] = useState<Quad>(quad);
   const editKey = `${number}|${total}|${name}`;
-  const debouncedKey = useDebouncedValue(editKey, 450);
+  const debouncedKey = useDebouncedValue(editKey, 350);
   const [matches, setMatches] = useState<RankedMatch[]>([]);
   const [confidence, setConfidence] = useState<MatchConfidence>('low');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -59,15 +73,22 @@ export function ScanConfirm({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    setNumber(initialNumber(initial));
+    setTotal(initial.total != null ? String(initial.total) : '');
+    setName(cleanInitialName(initial.name));
+  }, [initial]);
+
+  useEffect(() => setDraftQuad(quad), [quad]);
+
+  useEffect(() => {
     const parsed = parsedFromFields(numberFromKey(debouncedKey), totalFromKey(debouncedKey), nameFromKey(debouncedKey));
     if (!catalog) return;
     let alive = true;
     setSearching(true);
     setSearchError(null);
-    void lookupCandidates(catalog.sets, parsed, new Set(Object.keys(collection.sets)))
-      .then((cards) => {
+    void lookupRanked(catalog.sets, parsed, new Set(Object.keys(collection.sets)))
+      .then((ranked) => {
         if (!alive) return;
-        const ranked = rankMatches(parsed, cards);
         setMatches(ranked.matches);
         setConfidence(ranked.confidence);
         setSelectedId((current) => (ranked.matches.some((m) => m.card.cardId === current) ? current : (ranked.matches[0]?.card.cardId ?? null)));
@@ -81,11 +102,10 @@ export function ScanConfirm({
     return () => {
       alive = false;
     };
-    // collection.sets is read when the printed number changes; a binder edit mid-search should not restart OCR matching.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedKey, catalog]);
 
-  const selected = matches.find((m) => m.card.cardId === selectedId) ?? null;
+  const selected = matches.find((m) => m.card.cardId === selectedId) ?? matches[0] ?? null;
 
   useEffect(() => {
     if (!selected || !catalog) {
@@ -116,7 +136,7 @@ export function ScanConfirm({
 
   const slot = variants.find((s) => s.key === variantKey) ?? null;
   const dest = selected && slot ? scanDestination(collection.sets, selected.card.setId, slot.key) : null;
-  const artwork = slot?.image || selected?.card.image;
+  const artwork = slot?.image || selected?.card.image || matches[0]?.card.image;
 
   const save = async (forceBulk: boolean) => {
     if (!selected || !slot || saving) return;
@@ -146,6 +166,16 @@ export function ScanConfirm({
     }
   };
 
+  const pickCard = (match: RankedMatch) => {
+    setSelectedId(match.card.cardId);
+    if (!name.trim() || !isPlausibleCardName(name)) setName(match.card.name);
+    if (!number.trim() && match.card.localId) {
+      const digits = match.card.localId.replace(/^[A-Za-z]+/, '').replace(/^0+/, '') || match.card.localId;
+      setNumber(digits);
+    }
+    if (!total.trim() && match.card.official) setTotal(String(match.card.official));
+  };
+
   return (
     <div className="scan-confirm">
       <p className={`scan-confidence pill ${confidence === 'high' ? 'good' : confidence === 'medium' ? 'accent' : 'bad'}`}>
@@ -153,7 +183,7 @@ export function ScanConfirm({
           ? 'This looks right. Confirm the printing before it is added.'
           : confidence === 'medium'
             ? 'Check the set and the printing. Nothing is added until you confirm.'
-            : 'Low confidence — pick the right card or correct the number. Nothing is added automatically.'}
+            : 'Low confidence — type the name or pick a card below. Nothing is added automatically.'}
       </p>
 
       <div className="scan-compare">
@@ -162,10 +192,28 @@ export function ScanConfirm({
           <figcaption>Our artwork</figcaption>
         </figure>
         <figure>
-          <img src={previewUrl} alt="Your photo of the card" />
+          <img src={previewUrl} alt="Your flattened card photo" />
           <figcaption>Your photo</figcaption>
         </figure>
       </div>
+
+      <div className="scan-crop-tools">
+        <label className="check-row" style={{ marginBottom: 0 }}>
+          <input type="checkbox" checked={useOriginal} onChange={(e) => onUseOriginal(e.target.checked)} />
+          <span>Use original (skip auto-crop)</span>
+        </label>
+        <button type="button" className="btn small" onClick={() => setAdjustOpen((v) => !v)}>
+          {adjustOpen ? 'Hide corners' : 'Adjust corners'}
+        </button>
+      </div>
+      {adjustOpen && !useOriginal && (
+        <div className="scan-adjust">
+          <CornerAdjust rawUrl={rawUrl} quad={draftQuad} onChange={setDraftQuad} />
+          <button type="button" className="btn small primary" onClick={() => onApplyQuad(draftQuad)}>
+            Apply crop
+          </button>
+        </div>
+      )}
 
       <div className="scan-fields">
         <label>
@@ -178,26 +226,37 @@ export function ScanConfirm({
         </label>
         <label className="scan-name">
           Name
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Card name" />
+          <input
+            className="input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            aria-label="Card name"
+            placeholder="Type to search, e.g. pika"
+            autoComplete="off"
+          />
         </label>
       </div>
-      <p className="muted small">Printed like 011/086. Fix anything the reader missed, then pick the card below.</p>
+      <p className="muted small">
+        {name.trim().length >= 2 && !total.trim()
+          ? 'Showing cards by name across sets. Pick one, then the printing.'
+          : 'Printed like 011/086. Fix anything the reader missed, or type the name to search.'}
+      </p>
       {!catalog && <p className="muted small">Loading the card catalog…</p>}
       {searching && <p className="muted small">Looking up matches…</p>}
       {searchError && <div className="error-box">{searchError}</div>}
 
       <div className="scan-matches" role="listbox" aria-label="Possible cards">
         {matches.length === 0 && !searching && catalog && (
-          <p className="muted small">No catalog card matched. Check the number and the set total.</p>
+          <p className="muted small">No catalog card matched yet. Type a few letters of the name.</p>
         )}
         {matches.map((match) => (
           <button
             key={match.card.cardId}
             type="button"
             role="option"
-            aria-selected={match.card.cardId === selectedId}
-            className={`scan-match${match.card.cardId === selectedId ? ' on' : ''}`}
-            onClick={() => setSelectedId(match.card.cardId)}
+            aria-selected={match.card.cardId === selected?.card.cardId}
+            className={`scan-match${match.card.cardId === selected?.card.cardId ? ' on' : ''}`}
+            onClick={() => pickCard(match)}
           >
             {match.card.image ? <img src={match.card.image} alt="" /> : <span className="scan-ph sm" />}
             <span>
@@ -276,6 +335,11 @@ export function ScanConfirm({
       </div>
     </div>
   );
+}
+
+function cleanInitialName(name: string | null | undefined) {
+  if (!name) return '';
+  return isPlausibleCardName(name) ? name : '';
 }
 
 function initialNumber(parsed: ParsedCardText) {

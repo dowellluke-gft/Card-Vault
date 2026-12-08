@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { useCatalog } from '../../lib/useCatalog';
+import { flattenCardPhoto, prepareRawFrame } from '../../lib/scan/flatten';
+import { fullFrameQuad, type Quad } from '../../lib/scan/geometry';
 import { downscaleJpeg } from '../../lib/scan/imageFile';
-import { onReaderProgress, readCardCrops, releaseReader } from '../../lib/scan/ocr';
+import { onReaderProgress, readPreparedBands, releaseReader } from '../../lib/scan/ocr';
 import { closeScanCards, useScanOpen } from '../../lib/scan/open';
 import { parseCardOcr, type ParsedCardText } from '../../lib/scan/parseOcr';
-import { prepareCardCrops } from '../../lib/scan/preprocess';
+import { prepareBandsFromCard } from '../../lib/scan/preprocess';
 import { Modal } from '../Modal';
 import { ScanConfirm } from './ScanConfirm';
 
 interface QueueItem {
   id: string;
   fileName: string;
+  /** Raw frame kept in memory for retry / corner adjust. */
+  raw: Blob;
+  rawUrl: string;
+  /** Flattened (or original letterboxed) JPEG shown and stored. */
   previewUrl: string;
   stored: Blob;
-  ocrSource: Blob;
+  quad: Quad;
+  useOriginal: boolean;
   status: 'queued' | 'reading' | 'ready' | 'error' | 'done' | 'skipped';
   parsed?: ParsedCardText;
   error?: string;
@@ -45,7 +52,10 @@ export function ScanCardsModal() {
     onReaderProgress(null);
     void releaseReader();
     setItems((curr) => {
-      for (const item of curr) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      for (const item of curr) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        if (item.rawUrl) URL.revokeObjectURL(item.rawUrl);
+      }
       return [];
     });
     setStatus('');
@@ -64,27 +74,65 @@ export function ScanCardsModal() {
     });
   }, [open, items]);
 
-  async function readOne(id: string) {
+  async function readOne(id: string, override?: { quad?: Quad; useOriginal?: boolean }) {
     setItems((curr) => curr.map((item) => (item.id === id ? { ...item, status: 'reading' } : item)));
     const item = itemsRef.current.find((entry) => entry.id === id);
     if (!item) return;
     try {
       onReaderProgress(setStatus);
-      setStatus('Preparing the photo…');
-      const crops = await prepareCardCrops(item.ocrSource);
-      const read = await readCardCrops(crops);
-      const parsed = parseCardOcr(read);
-      setItems((curr) => curr.map((entry) => (entry.id === id ? { ...entry, status: 'ready', parsed } : entry)));
+      const useOriginal = override?.useOriginal ?? item.useOriginal;
+      setStatus(useOriginal ? 'Using the original photo…' : override?.quad ? 'Applying your crop…' : 'Finding the card in the photo…');
+      const result = await flattenCardPhoto(item.raw, {
+        useOriginal,
+        quad: useOriginal ? undefined : override?.quad,
+      });
+
+      setStatus('Reading the flattened card…');
+      const bands = prepareBandsFromCard(result.canvas);
+      const { parsed } = await readPreparedBands(bands);
+      const stored = await downscaleJpeg(result.flat, 1024, 0.82);
+      const previewUrl = URL.createObjectURL(stored);
+      setItems((curr) =>
+        curr.map((entry) => {
+          if (entry.id !== id) return entry;
+          if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+          return {
+            ...entry,
+            status: 'ready',
+            parsed,
+            stored,
+            previewUrl,
+            quad: result.quad,
+            useOriginal,
+            error: undefined,
+          };
+        }),
+      );
       setStatus('');
     } catch {
       setItems((curr) =>
         curr.map((entry) =>
           entry.id === id
-            ? { ...entry, status: 'ready', parsed: parseCardOcr({}), error: 'The reader could not finish. Type the number and name instead.' }
+            ? {
+                ...entry,
+                status: 'ready',
+                parsed: parseCardOcr({}),
+                error: 'The reader could not finish. Type the name or adjust the crop.',
+              }
             : entry,
         ),
       );
       setStatus('');
+    }
+  }
+
+  async function reprocess(id: string, opts: { quad?: Quad; useOriginal?: boolean }) {
+    reading.current = true;
+    try {
+      await readOne(id, opts);
+    } finally {
+      reading.current = false;
+      setItems((curr) => curr.slice());
     }
   }
 
@@ -96,7 +144,7 @@ export function ScanCardsModal() {
   return (
     <Modal title="Scan cards" onClose={closeScanCards} wide>
       <p className="muted small scan-privacy">
-        Photos stay on this device. The reader runs in your browser and does not upload the picture. Our artwork stays the binder image; your photo is kept for the card info.
+        Photos stay on this device. Each snap is cropped to the card and flattened before it is read or saved. The reader does not upload the picture.
       </p>
 
       <div className="scan-capture">
@@ -186,7 +234,7 @@ export function ScanCardsModal() {
 
       {active && (active.status === 'queued' || active.status === 'reading') && (
         <div className="scan-wait">
-          {active.previewUrl && <img src={active.previewUrl} alt="" className="scan-wait-img" />}
+          {(active.previewUrl || active.rawUrl) && <img src={active.previewUrl || active.rawUrl} alt="" className="scan-wait-img" />}
           <div className="spinner" />
           <p>{active.status === 'reading' ? status || 'Reading this card…' : 'Waiting to read this card…'}</p>
         </div>
@@ -205,11 +253,16 @@ export function ScanCardsModal() {
         <>
           {active.error && <div className="error-box">{active.error}</div>}
           <ScanConfirm
-            key={active.id}
+            key={`${active.id}:${active.useOriginal}:${active.previewUrl}`}
             previewUrl={active.previewUrl}
+            rawUrl={active.rawUrl}
             stored={active.stored}
             initial={active.parsed}
             catalog={catalog}
+            quad={active.quad}
+            useOriginal={active.useOriginal}
+            onUseOriginal={(on) => void reprocess(active.id, { useOriginal: on })}
+            onApplyQuad={(next) => void reprocess(active.id, { quad: next, useOriginal: false })}
             onDone={(summary) => mark(active.id, 'done', summary)}
             onSkip={() => mark(active.id, 'skipped')}
           />
@@ -251,23 +304,28 @@ export function ScanCardsModal() {
     const next: QueueItem[] = [];
     for (const file of files) {
       try {
-        const stored = await downscaleJpeg(file.blob, 1024, 0.82);
-        const ocrSource = await downscaleJpeg(file.blob, 1600, 0.9);
+        const prepared = await prepareRawFrame(file.blob, 1600);
         next.push({
           id: makeId(),
           fileName: file.name,
-          previewUrl: URL.createObjectURL(stored),
-          stored,
-          ocrSource,
+          raw: prepared.blob,
+          rawUrl: URL.createObjectURL(prepared.blob),
+          previewUrl: '',
+          stored: prepared.blob,
+          quad: fullFrameQuad(),
+          useOriginal: false,
           status: 'queued',
         });
       } catch {
         next.push({
           id: makeId(),
           fileName: file.name,
+          raw: file.blob,
+          rawUrl: '',
           previewUrl: '',
           stored: file.blob,
-          ocrSource: file.blob,
+          quad: fullFrameQuad(),
+          useOriginal: false,
           status: 'error',
           error: `${file.name} could not be read. Try a JPEG or PNG.`,
         });

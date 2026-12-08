@@ -28,6 +28,7 @@ describe('normalize', () => {
     expect(out.settings.order).toBe('card');
     expect(out.schema).toBe(1);
     expect(out.activity).toEqual([]);
+    expect(out.bulk).toBeUndefined();
   });
 
   it('keeps sealed, myPrices and added cards when present', () => {
@@ -81,5 +82,31 @@ describe('normalize', () => {
     expect(out.sets.sv1.shoppingDismissed).toEqual({ 'a|n': true });
     expect(out.activity).toHaveLength(1);
     expect(out.activity?.[0].kind).toBe('purchase');
+  });
+
+  it('keeps bulk rows and drops incomplete ones', () => {
+    const out = normalize({
+      bulk: [
+        {
+          id: 'b1',
+          setId: 'sv1',
+          setName: 'SV',
+          slotKey: 'a|n',
+          cardId: 'a',
+          cardName: 'A',
+          localId: '1',
+          variantLabel: 'Normal',
+          qty: 2,
+          addedAt: 5,
+          updatedAt: 6,
+          conditionNote: 'LP',
+        },
+        { id: 'bad' },
+      ],
+      deletedBulkIds: ['b0', 3],
+    });
+    expect(out.bulk).toHaveLength(1);
+    expect(out.bulk?.[0].conditionNote).toBe('LP');
+    expect(out.deletedBulkIds).toEqual(['b0']);
   });
 });

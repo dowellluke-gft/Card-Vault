@@ -1,6 +1,7 @@
 // Where the collection is saved on this device (localStorage, or a per-collection
 // cache key when signed in). Cloud sync lives in `src/cloud/` and swaps adapters via
 // `setAdapter` / `switchCollection` — the store itself stays adapter-agnostic.
+import { normalizeBulk } from './bulk';
 import { emptyCollection, type CollectionState } from './types';
 
 export interface PersistenceAdapter {
@@ -89,6 +90,11 @@ export function normalize(raw: unknown): CollectionState {
     settings: { ...base.settings, ...(r.settings ?? {}) },
     deletedExpenseIds: Array.isArray(r.deletedExpenseIds) ? r.deletedExpenseIds.filter((x) => typeof x === 'string') : undefined,
     activity,
+    bulk: (() => {
+      const bulk = normalizeBulk(r.bulk);
+      return bulk.length ? bulk : undefined;
+    })(),
+    deletedBulkIds: Array.isArray(r.deletedBulkIds) ? r.deletedBulkIds.filter((x) => typeof x === 'string').slice(-500) : undefined,
     updatedAt: r.updatedAt ?? Date.now(),
   };
 }

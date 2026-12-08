@@ -118,11 +118,57 @@ describe('mergeForSync', () => {
     const out = mergeForSync(local, remote);
     expect(out.activity?.map((e) => e.id).sort()).toEqual(['a1', 'a2']);
   });
+
+  it('keeps the newer bulk row and does not restore a deleted one', () => {
+    const row = {
+      id: 'b1',
+      setId: 'sv1',
+      setName: 'SV',
+      slotKey: 'a|n',
+      cardId: 'a',
+      cardName: 'A',
+      localId: '1',
+      variantLabel: 'Normal',
+      qty: 1,
+      addedAt: 1,
+      updatedAt: 1,
+    };
+    const local: CollectionState = { ...emptyCollection(), bulk: [{ ...row, qty: 3, updatedAt: 20 }], updatedAt: 20 };
+    const remote: CollectionState = { ...emptyCollection(), bulk: [row], updatedAt: 5 };
+    expect(mergeForSync(local, remote).bulk?.[0].qty).toBe(3);
+
+    const deleted: CollectionState = { ...emptyCollection(), bulk: [], deletedBulkIds: ['b1'], updatedAt: 30 };
+    expect(mergeForSync(deleted, remote).bulk).toBeUndefined();
+    expect(mergeForSync(deleted, remote).deletedBulkIds).toContain('b1');
+  });
 });
 
 describe('isEmptyCollection', () => {
   it('is true for a fresh collection', () => {
     expect(isEmptyCollection(emptyCollection())).toBe(true);
+  });
+
+  it('is false when bulk has cards', () => {
+    expect(
+      isEmptyCollection({
+        ...emptyCollection(),
+        bulk: [
+          {
+            id: 'b1',
+            setId: 'sv1',
+            setName: 'SV',
+            slotKey: 'a|n',
+            cardId: 'a',
+            cardName: 'A',
+            localId: '1',
+            variantLabel: 'Normal',
+            qty: 1,
+            addedAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      }),
+    ).toBe(false);
   });
 
   it('is false when a set has owned cards or sealed stock', () => {

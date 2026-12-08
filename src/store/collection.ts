@@ -13,10 +13,12 @@ import {
   type Expense,
   type Layout,
   type BinderOrder,
+  type BulkEntry,
   type CustomSealed,
   type SetCollection,
   type Snapshot,
 } from './types';
+import { addBulk, emptyBulkLists, removeBulk, setBulkNote, setBulkQuantity, type BulkChange, type BulkDraft } from './bulk';
 import {
   reduceActivity,
   latestByGroup,
@@ -714,6 +716,8 @@ export type PurchaseCardInfo = {
   locationLabel?: string;
   /** When the shopping list is filtered to specific copies, prefer those names first. */
   preferCopyNames?: string[];
+  /** Optional note stored on the purchase row (for example a scan condition note). */
+  note?: string;
 };
 
 /**
@@ -822,4 +826,73 @@ export function undoMarkPlaced(groupId: string): boolean {
 /** Hide a slot from the shopping list without changing ownership (all-copies-owned dismiss). */
 export function dismissShoppingSlot(setId: string, slotKey: string) {
   updateSet(setId, (sc) => ({ ...sc, shoppingDismissed: { ...(sc.shoppingDismissed ?? {}), [slotKey]: true } }));
+}
+
+// ---------- Bulk (spares that are not filling a binder copy) ----------
+
+function commitBulk(change: BulkChange): BulkEntry | null {
+  if (change.noop) return change.entry;
+  const id = uid();
+  const entry: ActivityEntry = {
+    id,
+    groupId: id,
+    at: change.entry.updatedAt,
+    kind: change.kind,
+    setId: change.entry.setId,
+    setName: change.entry.setName,
+    slotKey: change.entry.slotKey,
+    cardName: change.entry.cardName,
+    localId: change.entry.localId,
+    variantLabel: change.entry.variantLabel,
+    rarity: change.entry.rarity,
+    price: change.entry.price,
+    note: change.note,
+  };
+  update((s) => ({
+    ...s,
+    bulk: change.lists.bulk.length ? change.lists.bulk : undefined,
+    deletedBulkIds: change.lists.deletedBulkIds.length ? change.lists.deletedBulkIds : undefined,
+    activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+  }));
+  return change.entry;
+}
+
+/** Add a spare card, or increase the quantity if this printing is already in bulk. */
+export function addToBulk(draft: BulkDraft): BulkEntry | null {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return null;
+  }
+  return commitBulk(addBulk(emptyBulkLists(state.bulk, state.deletedBulkIds), draft, uid(), Date.now()));
+}
+
+export function changeBulkQty(id: string, qty: number): BulkEntry | null {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return null;
+  }
+  const change = setBulkQuantity(emptyBulkLists(state.bulk, state.deletedBulkIds), id, qty, Date.now());
+  if (!change) return null;
+  return commitBulk(change);
+}
+
+export function changeBulkNote(id: string, note: string): BulkEntry | null {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return null;
+  }
+  const change = setBulkNote(emptyBulkLists(state.bulk, state.deletedBulkIds), id, note, Date.now());
+  if (!change) return null;
+  return commitBulk(change);
+}
+
+export function removeFromBulk(id: string): boolean {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return false;
+  }
+  const change = removeBulk(emptyBulkLists(state.bulk, state.deletedBulkIds), id, Date.now());
+  if (!change) return false;
+  commitBulk(change);
+  return true;
 }

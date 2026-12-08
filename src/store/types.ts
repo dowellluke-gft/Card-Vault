@@ -97,7 +97,7 @@ export interface Settings {
 export interface CollectionState {
   /**
    * Persisted document version. Stays at 1 for additive optional fields (activity,
-   * shoppingDismissed, deletedExpenseIds, …) so older clients keep loading; bump only
+   * shoppingDismissed, deletedExpenseIds, bulk, …) so older clients keep loading; bump only
    * for breaking shape changes that need a real migration.
    */
   schema: 1;
@@ -109,7 +109,36 @@ export interface CollectionState {
   deletedExpenseIds?: string[];
   /** Purchase / place-in-binder activity log (syncs with the collection JSON). */
   activity?: ActivityEntry[];
+  /**
+   * Spare cards that are not filling a binder copy. Additive optional field on the
+   * same collection JSON that already syncs — no separate table. Photos are not stored here.
+   */
+  bulk?: BulkEntry[];
+  /** Bulk rows removed, so another device does not put them back. */
+  deletedBulkIds?: string[];
   updatedAt: number;
+}
+
+/** One printing kept in Bulk (quantity of spare physical cards). */
+export interface BulkEntry {
+  id: string;
+  setId: string;
+  setName: string;
+  slotKey: string;
+  cardId: string;
+  cardName: string;
+  localId: string;
+  variantLabel: string;
+  rarity?: string;
+  /** Catalog artwork URL. The physical photo lives in IndexedDB, not here. */
+  image?: string;
+  price?: number | null;
+  qty: number;
+  /** When the first copy of this printing was added. */
+  addedAt: number;
+  updatedAt: number;
+  /** Optional condition note. */
+  conditionNote?: string;
 }
 
 export const emptyCollection = (): CollectionState => ({

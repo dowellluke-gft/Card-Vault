@@ -14,7 +14,10 @@ export type ActivityKind =
   | 'sealed_updated'
   | 'sealed_removed'
   | 'price_set'
-  | 'price_cleared';
+  | 'price_cleared'
+  | 'bulk_added'
+  | 'bulk_updated'
+  | 'bulk_removed';
 
 export interface ActivityEntry {
   id: string;
@@ -159,6 +162,12 @@ export function activityKindLabel(kind: ActivityKind): string {
       return 'Price set';
     case 'price_cleared':
       return 'Price cleared';
+    case 'bulk_added':
+      return 'Added to bulk';
+    case 'bulk_updated':
+      return 'Bulk updated';
+    case 'bulk_removed':
+      return 'Removed from bulk';
   }
 }
 
@@ -175,5 +184,8 @@ export const ACTIVITY_FILTER_KINDS: { value: ActivityKind | 'pending'; label: st
   { value: 'sealed_removed', label: 'Sealed removed' },
   { value: 'price_set', label: 'Price set' },
   { value: 'price_cleared', label: 'Price cleared' },
+  { value: 'bulk_added', label: 'Added to bulk' },
+  { value: 'bulk_updated', label: 'Bulk updated' },
+  { value: 'bulk_removed', label: 'Removed from bulk' },
   { value: 'pending', label: 'Pending to place' },
 ];

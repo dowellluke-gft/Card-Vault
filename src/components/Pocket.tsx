@@ -80,19 +80,25 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
         {mode.kind === 'single' && mode.owned && mode.condition && mode.condition !== 'NM' && (
           <span className="cond" title="Condition (cards are Near Mint unless marked)">{mode.condition}</span>
         )}
-        <button
-          className="info-btn"
-          aria-label={`Details for ${slot.name}`}
-          title="Card details"
-          onClick={(e) => {
-            e.stopPropagation();
-            onInfo(slot);
-          }}
-        >
-          i
-        </button>
+        <span className="corner-cluster">
+          <button
+            className="info-btn"
+            aria-label={`Details for ${slot.name}`}
+            title="Card details"
+            onClick={(e) => {
+              e.stopPropagation();
+              onInfo(slot);
+            }}
+          >
+            i
+          </button>
+          <span className="tag price" title={slot.price == null ? 'No market price available' : slot.priceSource === 'mine' ? 'Your price' : undefined}>
+            {slot.price != null ? `${slot.priceSource === 'mine' ? '★ ' : ''}${money(slot.price)}` : '—'}
+          </span>
+        </span>
       </div>
       <div className="tag-row">
+        <span className="tag num" title={`Card number ${slot.localId}`}>{cardNumberBadge(slot.localId)}</span>
         {mode.kind === 'all' ? (
           <div className="copy-chips" role="group" aria-label="Ownership per copy">
             {mode.copies.map((c, i) => (
@@ -113,11 +119,8 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
             ))}
           </div>
         ) : (
-          <span className="tag" title={slot.variantLabel}>{shortVariant(slot.variantLabel)}</span>
+          <span className="tag variant" title={slot.variantLabel}>{shortVariant(slot.variantLabel)}</span>
         )}
-        <span className="tag price" title={slot.price == null ? 'No market price available' : slot.priceSource === 'mine' ? 'Your price' : undefined}>
-          {slot.price != null ? `${slot.priceSource === 'mine' ? '★ ' : ''}${money(slot.price)}` : '—'}
-        </span>
       </div>
     </div>
   );
@@ -127,6 +130,15 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
 function isFoil(variantKey: string) {
   const [type, ...rest] = variantKey.split('.');
   return type !== 'normal' || rest.some((r) => r === 'cosmos' || r === 'pokeball' || r === 'masterball');
+}
+
+/** Collector number already stored on the slot (`011`, `SV001`, `1/132`, …). */
+function cardNumberBadge(localId: string) {
+  const id = localId.trim();
+  if (!id) return '#—';
+  if (id.startsWith('#')) return id;
+  if (id.includes('/')) return id;
+  return `#${id}`;
 }
 
 function shortVariant(label: string) {

@@ -261,49 +261,96 @@ h2 { font-size: 18px; }
 .placeholder .num { font-weight: 800; font-size: clamp(11px, 1.3vw, 16px); }
 .placeholder .nm { font-weight: 650; font-size: clamp(9.5px, .95vw, 12.5px); line-height: 1.2; }
 .placeholder .vr { font-size: clamp(8.5px, .8vw, 11px); color: #6a7282; }
-.tag-row { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; justify-content: space-between; align-items: flex-end; gap: 4px; z-index: 4; pointer-events: none; }
-.tag {
-  background: rgba(20,25,40,.78); color: #fff; font-size: clamp(9px, .8vw, 11px); font-weight: 650; padding: 2px 5px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+/* Keep the no-art name block out from under the corner badges. */
+.pocket:has(.tag-row) .placeholder {
+  padding:
+    clamp(16px, calc(var(--pocket-w, 120px) * 0.2), 28px)
+    6px
+    clamp(16px, calc(var(--pocket-w, 120px) * 0.18), 26px);
 }
-.tag.price { background: rgba(255,255,255,.92); color: #1b2233; box-shadow: 0 1px 2px rgba(0,0,0,.2); flex: none; }
-/* Per-copy ownership chips in the All copies binder view */
+/* Overlay metrics follow the fitted pocket width (--pocket-w from the spread). */
+.pocket {
+  --overlay-inset: clamp(4px, calc(var(--pocket-w, 120px) * 0.04), 6px);
+  --badge-fs: clamp(9px, calc(var(--pocket-w, 120px) * 0.082), 11.5px);
+  --badge-py: clamp(1px, calc(var(--pocket-w, 120px) * 0.012), 2px);
+  --badge-px: clamp(3px, calc(var(--pocket-w, 120px) * 0.04), 5px);
+  --chip-h: clamp(14px, calc(var(--pocket-w, 120px) * 0.13), 18px);
+  --chip-fs: clamp(9px, calc(var(--pocket-w, 120px) * 0.075), 10px);
+  --chip-px: clamp(3px, calc(var(--pocket-w, 120px) * 0.03), 5px);
+  --chip-gap: clamp(2px, calc(var(--pocket-w, 120px) * 0.018), 3px);
+  --info-s: clamp(16px, calc(var(--pocket-w, 120px) * 0.15), 22px);
+  container: pocket / inline-size;
+}
+.tag-row {
+  position: absolute; left: var(--overlay-inset); right: var(--overlay-inset); bottom: var(--overlay-inset);
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 6px;
+  z-index: 4; pointer-events: none; min-width: 0;
+}
+.tag {
+  background: rgba(20,25,40,.78); color: #fff; font-size: var(--badge-fs, 11px); font-weight: 650;
+  padding: var(--badge-py, 2px) var(--badge-px, 5px); border-radius: 5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+/* White metadata pills (price + collector number) stay readable on light and dark art. */
+.tag.price, .tag.num {
+  background: rgba(255,255,255,.94); color: #121826; font-weight: 800;
+  box-shadow: 0 1px 2px rgba(0,0,0,.28), 0 0 0 1px rgba(20,25,40,.42);
+}
+.tag.num { flex: 0 0 auto; max-width: 66%; min-width: 0; pointer-events: none; letter-spacing: 0; }
+.tag.variant { margin-left: auto; flex: 0 1 auto; max-width: 58%; min-width: 0; pointer-events: none; }
+/* Per-copy ownership chips — bottom right. They wrap (2-across on a narrow pocket)
+   before they can run into the collector-number badge. */
 .copy-chips {
-  display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; flex: 1; pointer-events: auto;
-  max-width: calc(100% - 42px);
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-end; align-items: flex-end;
+  gap: var(--chip-gap, 3px); min-width: 0; flex: 0 1 auto; margin-left: auto;
+  width: max-content; max-width: calc(100% - 3.2em); pointer-events: auto;
+}
+@container pocket (max-width: 150px) {
+  .copy-chips { max-width: calc(var(--chip-h) * 2 + var(--chip-gap)); }
 }
 .copy-chip {
-  border: 0; cursor: pointer; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 5px;
-  font-size: 10px; font-weight: 800; line-height: 1; color: #fff;
+  border: 0; cursor: pointer; position: relative;
+  min-width: var(--chip-h, 18px); height: var(--chip-h, 18px); padding: 0 var(--chip-px, 5px); border-radius: 5px;
+  font-size: var(--chip-fs, 10px); font-weight: 800; line-height: 1; color: #fff;
   background: rgba(20,25,40,.55); box-shadow: 0 0 0 1.5px rgba(255,255,255,.85);
-  display: inline-flex; align-items: center; justify-content: center;
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
 }
 .copy-chip.on { background: var(--good); }
 .copy-chip:focus-visible { outline: 2px solid #89a7e0; outline-offset: 1px; }
 .pocket.multi .tag-row { pointer-events: none; }
 .pocket.multi .copy-chips, .pocket.multi .info-btn { pointer-events: auto; }
-@media (max-width: 760px) {
-  .copy-chip { min-width: 16px; height: 16px; font-size: 9px; padding: 0 4px; position: relative; }
-  .copy-chips { gap: 2px; max-width: calc(100% - 36px); }
-  /* Expand hit area to ~44px without growing the visible chip */
-  .copy-chip::before {
-    content: ''; position: absolute; left: 50%; top: 50%;
-    width: 44px; height: 44px; transform: translate(-50%, -50%);
-  }
-  .info-btn { position: relative; }
-  .info-btn::before {
-    content: ''; position: absolute; left: 50%; top: 50%;
-    width: 44px; height: 44px; transform: translate(-50%, -50%);
-  }
+.top-tags {
+  position: absolute; left: var(--overlay-inset); right: var(--overlay-inset); top: var(--overlay-inset);
+  display: flex; justify-content: flex-start; align-items: flex-start; gap: 3px;
+  z-index: 4; pointer-events: none; min-width: 0;
 }
-.top-tags { position: absolute; left: 6px; right: 6px; top: 6px; display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; z-index: 4; }
+/* Price stacks under the info button, still in the top-right corner.
+   Sitting beside the "i" crosses the name/HP line; directly beneath stays on the art. */
+.corner-cluster {
+  margin-left: auto; display: flex; flex-direction: column; align-items: flex-end;
+  gap: 2px; max-width: min(72%, 108px); min-width: 0; flex: 0 1 auto; pointer-events: none;
+}
+.corner-cluster .tag.price { max-width: 100%; min-width: 0; pointer-events: none; flex: 0 1 auto; }
 .badge-need { background: var(--bad); color: #fff; font-size: clamp(9px, .8vw, 11px); font-weight: 750; padding: 2px 6px; border-radius: 5px; pointer-events: none; }
 .badge-done { background: var(--good); color: #fff; font-size: clamp(9px, .8vw, 11px); font-weight: 750; padding: 2px 6px; border-radius: 5px; pointer-events: none; }
 .badge-count { background: rgba(255,255,255,.92); color: #1b2233; font-size: clamp(9px, .8vw, 11px); font-weight: 750; padding: 2px 6px; border-radius: 5px; pointer-events: none; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
 .info-btn {
-  margin-left: auto; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(255,255,255,.92); color: #1b2233; font-weight: 800; font-size: 12px; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,.3); opacity: .85; flex: none;
+  position: relative; width: var(--info-s, 22px); height: var(--info-s, 22px); border-radius: 50%; border: 0;
+  background: rgba(255,255,255,.92); color: #1b2233; font-weight: 800; font-size: calc(var(--info-s, 22px) * 0.55);
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3); opacity: .92; flex: none; pointer-events: auto; z-index: 1;
 }
 .info-btn:hover { opacity: 1; transform: scale(1.08); }
+/* Touch targets stay usable without covering the price pill (under the "i") or the number badge.
+   The info target grows up and to the left. Chips only grow taller. */
+@media (max-width: 760px), (max-height: 520px) and (orientation: landscape) {
+  .copy-chip::before {
+    content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%);
+  }
+  .info-btn::before {
+    content: ''; position: absolute; right: 0; bottom: 0; width: 44px; height: 44px;
+  }
+}
 .owned-check { position: absolute; z-index: 4; right: 6px; top: 6px; }
 .pocket .cond { background: rgba(20,25,40,.78); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; pointer-events: none; }
 

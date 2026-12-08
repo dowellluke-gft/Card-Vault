@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useCatalog } from '../lib/useCatalog';
+import { resolveCardImage } from '../data/images';
 import { td, cardImage, type TdCardBrief } from '../data/tcgdex';
 import { customSlot, fetchCardSlots } from '../lib/addedCards';
 import { addCardsToSet, removeAddedCard } from '../store/collection';
@@ -165,7 +166,9 @@ function PickFromSet({ setId, seriesId, addedIds, ownNames }: { setId: string; s
             const isAdded = addedIds.has(c.id);
             return (
               <div key={c.id} className={`pick ${isAdded ? 'added' : ''}`}>
-                <div className="pick-img">{c.image && <img src={cardImage(c.image)} alt="" loading="lazy" />}</div>
+                <div className="pick-img">
+                  <img src={resolveCardImage({ cardId: c.id, image: cardImage(c.image) })} alt="" loading="lazy" />
+                </div>
                 <div className="pick-name">#{c.localId} {c.name}</div>
                 {ownBase.has(baseName(c.name)) && <span className="pill accent" style={{ fontSize: 10.5 }}>In this set</span>}
                 {isAdded ? (

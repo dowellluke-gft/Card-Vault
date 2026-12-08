@@ -82,7 +82,7 @@ export function App() {
         </div>
       )}
       {saveError && <div className="error-box" style={{ borderRadius: 0 }}>{saveError}</div>}
-      <main className="main">
+      <main className={`main${route.name === 'set' ? ' binder-main' : ''}`}>
         {route.name === 'set' ? (
           <Binder key={route.id} setId={route.id} />
         ) : route.name === 'shopping' ? (

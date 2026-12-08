@@ -15,17 +15,24 @@ const CARD_AR = 63 / 88;
 
 /** Keep in sync with binder spacing tokens in styles.css. */
 const GAP_DESKTOP = 4;
-const GAP_NARROW = 3;
+/** Tight gutters on phones so the 63:88 grid can claim more width. */
+const GAP_NARROW = 2;
 const PAGE_PAD_DESKTOP = 6;
-const PAGE_PAD_NARROW = 4;
+const PAGE_PAD_NARROW = 2;
 const WRAP_PAD_DESKTOP = 10;
-const WRAP_PAD_NARROW = 6;
+const WRAP_PAD_NARROW = 2;
 const SPINE = 18;
 const PAGE_FOOT = 28;
+const PAGE_FOOT_NARROW = 22;
 const PAGER = 52;
+const PAGER_NARROW = 44;
 const TOPBAR = 56;
+const TOPBAR_NARROW = 52;
 /** Small buffer for sticky chrome / safe-area so a full page still fits. */
 const FIT_BUFFER = 12;
+const FIT_BUFFER_NARROW = 6;
+/** Below this height, force one page at a time (phone landscape). */
+const SHORT_VH = 520;
 
 function useNarrow() {
   const q = '(max-width: 760px)';
@@ -103,7 +110,8 @@ export function BinderSpread({
   const perPage = cols * rows;
   const narrow = useNarrow();
   const { w: vw, h: vh } = useViewport();
-  const two = !narrow;
+  // Phones stay single-page in landscape too (short viewport), even when width > 760.
+  const two = !narrow && vh >= SHORT_VH;
   const pageList = useMemo(() => {
     const out: Slot[][] = [];
     let cur: Slot[] = [];
@@ -196,17 +204,22 @@ export function BinderSpread({
   // Size pockets from viewport width AND height (63:88). When height caps the cards,
   // shrink the binder to the spread content and center it — never leave a blank gutter
   // inside a full-bleed page (regression from packing a short grid against the spine).
-  const gap = narrow ? GAP_NARROW : GAP_DESKTOP;
-  const pagePad = narrow ? PAGE_PAD_NARROW : PAGE_PAD_DESKTOP;
-  const wrapPad = narrow ? WRAP_PAD_NARROW : WRAP_PAD_DESKTOP;
-  // .main horizontal padding (see styles.css)
-  const mainPadX = 12;
+  // On phones, use edge-to-edge leather + minimal gutters (see .main.binder-main).
+  const phone = narrow || vh < SHORT_VH;
+  const gap = phone ? GAP_NARROW : GAP_DESKTOP;
+  const pagePad = phone ? PAGE_PAD_NARROW : PAGE_PAD_DESKTOP;
+  const wrapPad = phone ? WRAP_PAD_NARROW : WRAP_PAD_DESKTOP;
+  // .main horizontal padding — 0 on binder phones (styles.css .main.binder-main)
+  const mainPadX = phone ? 0 : 12;
   const availW = Math.max(280, vw - mainPadX * 2 - wrapPad * 2);
   // Topbar includes quick-search on binder routes; keep a little extra room so the spread still fits.
-  const topChrome = TOPBAR + (narrow ? 8 : 4);
+  const topChrome = phone ? TOPBAR_NARROW : TOPBAR + 4;
+  const pageFoot = phone ? PAGE_FOOT_NARROW : PAGE_FOOT;
+  const pagerH = phone ? PAGER_NARROW : PAGER;
+  const fitBuf = phone ? FIT_BUFFER_NARROW : FIT_BUFFER;
   const availH = Math.max(
     200,
-    vh - topChrome - wrapPad * 2 - pagePad * 2 - PAGE_FOOT - PAGER - FIT_BUFFER,
+    vh - topChrome - wrapPad * 2 - pagePad * 2 - pageFoot - pagerH - fitBuf,
   );
   const pocketWFromH = ((availH - (rows - 1) * gap) / rows) * CARD_AR;
 
@@ -225,26 +238,29 @@ export function BinderSpread({
     pageInnerCap = (availW - SPINE) / 2 - pagePad * 2;
   }
   const pocketWFromW = (pageInnerCap - (cols - 1) * gap) / cols;
-  const pocketW = Math.max(narrow ? 64 : 72, Math.min(pocketWFromW, pocketWFromH));
+  // Phone floor is lower so short landscape can still honor the height fit.
+  const pocketW = Math.max(phone ? 56 : 72, Math.min(pocketWFromW, pocketWFromH));
   const gridW = cols * pocketW + (cols - 1) * gap;
   const pageContentW = gridW + pagePad * 2;
   const coverW = showingCover ? coverBudget : 0;
 
-  // Content-sized binder (desktop): page fills beside cover / facing page; no dead gutter.
-  let binderMax: number | undefined;
-  if (narrow) {
-    binderMax = undefined;
+  // Content-sized binder: page width tracks the fitted grid (no dead gutter, no vertical overflow).
+  // On phones when width wins, that equals the viewport → edge-to-edge leather.
+  let binderMax: number;
+  if (!two) {
+    binderMax = pageContentW + wrapPad * 2;
   } else if (showingCover) {
     binderMax = coverW + SPINE + pageContentW + wrapPad * 2;
   } else {
     binderMax = 2 * pageContentW + SPINE + wrapPad * 2;
   }
-  if (binderMax != null) {
-    binderMax = Math.max(560, Math.min(binderMax, vw - mainPadX * 2));
-  }
+  const maxBleed = vw - mainPadX * 2;
+  binderMax = Math.min(binderMax, maxBleed);
+  if (two) binderMax = Math.max(560, binderMax);
+  binderMax = Math.min(binderMax, maxBleed);
 
   const wrapStyle: CSSProperties = {
-    width: binderMax != null ? binderMax : '100%',
+    width: binderMax,
     maxWidth: '100%',
     margin: '0 auto',
     ['--pocket-gap' as string]: `${gap}px`,
@@ -260,7 +276,7 @@ export function BinderSpread({
     .filter(Boolean)
     .join(' ');
   const spreadStyle: CSSProperties | undefined = !two
-    ? undefined
+    ? { gridTemplateColumns: `minmax(0, ${pageContentW}px)` }
     : showingCover
       ? { gridTemplateColumns: `${coverW}px ${SPINE}px minmax(0, ${pageContentW}px)` }
       : { gridTemplateColumns: `minmax(0, ${pageContentW}px) ${SPINE}px minmax(0, ${pageContentW}px)` };

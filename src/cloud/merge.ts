@@ -1,6 +1,7 @@
 // Combines two versions of the same collection (e.g. two devices saved at nearly the same moment).
 // Each set keeps whichever side changed it most recently, so editing different sets never clashes.
 import type { ActivityEntry } from '../store/activity';
+import { mergeBulkLists } from '../store/bulk';
 import type { CollectionState, Expense, Snapshot } from '../store/types';
 
 export function mergeForSync(local: CollectionState, remote: CollectionState): CollectionState {
@@ -30,6 +31,7 @@ export function mergeForSync(local: CollectionState, remote: CollectionState): C
   }
 
   const newer = (local.updatedAt ?? 0) >= (remote.updatedAt ?? 0) ? local : remote;
+  const bulk = mergeBulkLists(local.bulk, remote.bulk, local.deletedBulkIds, remote.deletedBulkIds);
   return {
     schema: 1,
     sets,
@@ -38,6 +40,8 @@ export function mergeForSync(local: CollectionState, remote: CollectionState): C
     settings: newer.settings,
     deletedExpenseIds: deleted.size ? [...deleted].slice(-500) : undefined,
     activity: [...activity.values()].sort((a, b) => a.at - b.at).slice(-2000),
+    bulk: bulk.bulk,
+    deletedBulkIds: bulk.deletedBulkIds,
     updatedAt: Math.max(local.updatedAt ?? 0, remote.updatedAt ?? 0),
   };
 }
@@ -46,6 +50,7 @@ export function mergeForSync(local: CollectionState, remote: CollectionState): C
 export function isEmptyCollection(s: CollectionState) {
   return (
     !s.expenses.length &&
+    !(s.bulk?.length) &&
     Object.values(s.sets).every(
       (sc) =>
         !Object.values(sc.owned).some((m) => Object.keys(m).length) &&

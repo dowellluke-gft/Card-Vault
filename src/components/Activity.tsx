@@ -139,7 +139,7 @@ export function Activity() {
       <div>
         <h1>Activity</h1>
         <p className="muted">
-          Purchases, binder adds and removals, and sealed product changes will show up here — including reminders of cards still to place in
+          Purchases, binder adds and removals, bulk cards, and sealed product changes will show up here — including reminders of cards still to place in
           your physical binder.
         </p>
         <a className="btn primary" href={href.shopping()}>

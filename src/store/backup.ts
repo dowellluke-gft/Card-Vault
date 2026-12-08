@@ -2,6 +2,7 @@
 // Both include the set and copy every card belongs to, extras, and expenses.
 import { parseCsv, toCsv } from '../lib/csv';
 import type { SetData } from '../data/types';
+import { mergeBulkLists } from './bulk';
 import { normalize } from './persistence';
 import { emptyCollection, MAX_COPIES, type CollectionState, type Condition, CONDITIONS } from './types';
 
@@ -248,6 +249,9 @@ export function mergeCollections(current: CollectionState, incoming: CollectionS
     }
   }
   if (out.activity) out.activity.sort((a, b) => a.at - b.at);
+  const bulk = mergeBulkLists(out.bulk, incoming.bulk, out.deletedBulkIds, incoming.deletedBulkIds);
+  out.bulk = bulk.bulk;
+  out.deletedBulkIds = bulk.deletedBulkIds;
   return out;
 }
 

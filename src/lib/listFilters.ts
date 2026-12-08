@@ -60,9 +60,20 @@ export function slotGroupLabel(groupId: string): string {
 /** Sentinel stored on a single summary chip when every option in a dimension is selected. */
 export const ALL_SENTINEL = '__all__';
 
-/** True when nothing is selected — Clear state; list is unrestricted. */
+/**
+ * Persisted Clear marker. Distinguishes “user cleared” from legacy/uninitialized `[]`,
+ * which defaults to All once options are known (see `syncMultiSelection`).
+ */
+export const CLEARED_SENTINEL = '__cleared__';
+
+/** True when the user explicitly cleared this dimension. */
+export function isCleared(selected: readonly string[]): boolean {
+  return selected.length === 1 && selected[0] === CLEARED_SENTINEL;
+}
+
+/** True when the dimension imposes no restriction (Clear, or empty before sync). */
 export function isUnrestricted(selected: readonly string[]): boolean {
-  return selected.length === 0;
+  return selected.length === 0 || isCleared(selected);
 }
 
 /** True when every available option is selected (explicit All). */
@@ -72,7 +83,7 @@ export function isAllSelected(selected: readonly string[], options: readonly str
 
 /**
  * OR match within a dimension.
- * Empty (Clear) = no restriction. Explicit All (every option selected) = no restriction.
+ * Clear / empty = no restriction. Explicit All (every option selected) = no restriction.
  * Otherwise the value must be in `selected`.
  */
 export function matchesMulti(
@@ -98,12 +109,18 @@ export function matchesMultiAny(
 }
 
 export function toggleMulti(selected: readonly string[], value: string): string[] {
-  return selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value];
+  if (isCleared(selected) || selected.length === 0) return [value];
+  if (selected.includes(value)) {
+    const next = selected.filter((v) => v !== value);
+    // Last checkbox off → explicit Clear (not uninitialized empty).
+    return next.length ? next : clearMulti();
+  }
+  return [...selected, value];
 }
 
 /** Clear = deselect everything (no restriction). */
 export function clearMulti(): string[] {
-  return [];
+  return [CLEARED_SENTINEL];
 }
 
 /** All = select every available value (checkboxes all on). */
@@ -113,8 +130,36 @@ export function selectAllMulti(options: readonly string[]): string[] {
 
 /** Drop values that are no longer available; keep explicit All / Clear / partial as-is. */
 export function pruneMulti(selected: readonly string[], options: readonly string[]): string[] {
+  if (isCleared(selected)) return [CLEARED_SENTINEL];
   if (!selected.length) return [];
   return selected.filter((s) => options.includes(s));
+}
+
+/**
+ * Keep a multi-select dimension aligned with available options.
+ *
+ * - Empty selection (fresh load / legacy session) → All once options exist.
+ * - Explicit Clear (`CLEARED_SENTINEL`) stays cleared.
+ * - Partial / All: prune removed values; newly appeared options default to selected
+ *   without re-checking values the user already deselected.
+ */
+export function syncMultiSelection(
+  selected: readonly string[],
+  options: readonly string[],
+  previousOptions: readonly string[],
+): string[] {
+  if (!options.length) return isCleared(selected) ? [CLEARED_SENTINEL] : [];
+
+  if (isCleared(selected)) return [CLEARED_SENTINEL];
+
+  // Uninitialized / legacy empty always becomes All (safe under Strict Mode double-effects).
+  if (selected.length === 0) return selectAllMulti(options);
+
+  const pruned = selected.filter((s) => options.includes(s));
+  if (previousOptions.length === 0) return pruned;
+
+  const added = options.filter((o) => !previousOptions.includes(o) && !pruned.includes(o));
+  return added.length ? [...pruned, ...added] : pruned;
 }
 
 export interface ShoppingFilterState {
@@ -128,6 +173,7 @@ export interface ShoppingFilterState {
   sort: string;
 }
 
+/** Cleared multi-selects (unrestricted). Prefer `defaultShoppingFilters` for Reset / first paint. */
 export const EMPTY_SHOPPING_FILTERS: ShoppingFilterState = {
   sets: [],
   copies: [],
@@ -238,7 +284,7 @@ export function chipsForDimension(
   labelFor: (value: string) => string,
   allLabel: string,
 ): ActiveChip[] {
-  if (!selected.length) return [];
+  if (isUnrestricted(selected)) return [];
   if (isAllSelected(selected, options)) {
     return [{ key: `${dimension}:all`, dimension, value: ALL_SENTINEL, label: allLabel }];
   }
@@ -256,6 +302,23 @@ export interface ShoppingChipOptions {
   rarities: readonly string[];
   kinds: readonly string[];
   groups: readonly string[];
+}
+
+/** Every multi-select dimension fully selected (visible All); search/price cleared. */
+export function defaultShoppingFilters(
+  options: ShoppingChipOptions,
+  sort: string = 'set',
+): ShoppingFilterState {
+  return {
+    sets: selectAllMulti(options.sets),
+    copies: selectAllMulti(options.copies),
+    rarities: selectAllMulti(options.rarities),
+    kinds: selectAllMulti(options.kinds),
+    groups: selectAllMulti(options.groups),
+    maxPrice: '',
+    q: '',
+    sort,
+  };
 }
 
 export function shoppingActiveChips(
@@ -276,7 +339,7 @@ export function shoppingActiveChips(
       filters.kinds,
       options.kinds,
       (k) => labels.kindLabel?.(k) ?? VARIANT_KIND_LABEL[k as VariantKind] ?? k,
-      'All printings',
+      'All variants',
     ),
     ...chipsForDimension(
       'groups',
@@ -303,7 +366,8 @@ export function removeShoppingChip(filters: ShoppingFilterState, chip: ActiveChi
   if (!Array.isArray(list)) return filters;
   // Tapping the compact "All …" chip clears the dimension (back to unrestricted).
   if (chip.value === ALL_SENTINEL) return { ...filters, [key]: clearMulti() };
-  return { ...filters, [key]: list.filter((v) => v !== chip.value) };
+  const next = list.filter((v) => v !== chip.value);
+  return { ...filters, [key]: next.length ? next : clearMulti() };
 }
 
 export interface ActivityChipOptions {
@@ -338,7 +402,8 @@ export function removeActivityChip(filters: ActivityFilterState, chip: ActiveChi
   const list = filters[key];
   if (!Array.isArray(list)) return filters;
   if (chip.value === ALL_SENTINEL) return { ...filters, [key]: clearMulti() };
-  return { ...filters, [key]: list.filter((v) => v !== chip.value) };
+  const next = list.filter((v) => v !== chip.value);
+  return { ...filters, [key]: next.length ? next : clearMulti() };
 }
 
 export function matchesDateRange(at: number, fromDate: string, toDate: string): boolean {

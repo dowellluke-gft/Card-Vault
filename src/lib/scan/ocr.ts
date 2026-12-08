@@ -1,6 +1,9 @@
 // On-device OCR. The engine is loaded the first time someone scans, not with the app.
 // The photo is passed to a local worker. Language files may download once; the photo does not.
 
+import type { BandPass, PreparedBands } from './preprocess';
+import { parseCardOcr, type ParsedCardText } from './parseOcr';
+
 export interface OcrRead {
   numberText: string;
   nameText: string;
@@ -41,23 +44,81 @@ async function getReader(): Promise<Reader> {
   }
 }
 
-/** Read the number band and the name band. Caller supplies already-cropped canvases. */
-export async function readCardCrops(crops: { number: HTMLCanvasElement; numberWide: HTMLCanvasElement; name: HTMLCanvasElement }): Promise<OcrRead> {
+/** Read one canvas with number or name settings. */
+async function recognizeBand(reader: Reader, canvas: HTMLCanvasElement, mode: 'number' | 'name'): Promise<string> {
+  if (mode === 'number') {
+    await reader.setParameters({
+      tessedit_pageseg_mode: '6',
+      tessedit_char_whitelist: '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ',
+    });
+  } else {
+    await reader.setParameters({
+      tessedit_pageseg_mode: '6',
+      tessedit_char_whitelist: '',
+    });
+  }
+  return (await reader.recognize(canvas)).data.text ?? '';
+}
+
+async function bestText(reader: Reader, passes: BandPass[], mode: 'number' | 'name'): Promise<string> {
+  let best = '';
+  let bestScore = -1;
+  for (const pass of passes) {
+    const text = await recognizeBand(reader, pass.canvas, mode);
+    const score = mode === 'number' ? numberTextScore(text) : nameTextScore(text);
+    if (score > bestScore) {
+      best = text;
+      bestScore = score;
+    }
+    // Good enough — stop early to keep scans snappy.
+    if (mode === 'number' && score >= 8) break;
+    if (mode === 'name' && score >= 10) break;
+  }
+  return best;
+}
+
+function numberTextScore(text: string) {
+  if (/\d\s*[\/|]\s*\d/.test(text)) return 10;
+  if (/\d{2,3}/.test(text)) return 4;
+  return text.trim().length ? 1 : 0;
+}
+
+function nameTextScore(text: string) {
+  const letters = text.match(/[A-Za-zÀ-ÿ]/g)?.length ?? 0;
+  if (letters >= 5) return 10;
+  if (letters >= 3) return 5;
+  return letters;
+}
+
+/**
+ * Run several preprocess passes on the number and name bands and keep the texts
+ * that parse into the strongest card fields.
+ */
+export async function readPreparedBands(bands: PreparedBands): Promise<{ read: OcrRead; parsed: ParsedCardText }> {
   const reader = await getReader();
   progressListener?.('Reading the card number…');
-  await reader.setParameters({
-    // PSM.SINGLE_BLOCK — the crop is a short block, not a full page.
-    tessedit_pageseg_mode: '6',
-    tessedit_char_whitelist: '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ',
-  });
-  const numberText = (await reader.recognize(crops.number)).data.text ?? '';
-  const wide = fractionish(numberText) ? '' : ((await reader.recognize(crops.numberWide)).data.text ?? '');
+  const left = await bestText(reader, bands.numberLeft, 'number');
+  const wide = fractionish(left) ? '' : await bestText(reader, bands.numberWide, 'number');
+  const right = fractionish(left) || fractionish(wide) ? '' : await bestText(reader, bands.numberRight, 'number');
   progressListener?.('Reading the card name…');
-  await reader.setParameters({
-    tessedit_pageseg_mode: '6',
-    tessedit_char_whitelist: '',
-  });
-  const nameText = (await reader.recognize(crops.name)).data.text ?? '';
+  const nameText = await bestText(reader, bands.name, 'name');
+  const numberText = [left, wide, right].filter(Boolean).join('\n');
+  const read = { numberText, nameText };
+  return { read, parsed: parseCardOcr(read) };
+}
+
+/** Legacy single-crop reader used by older tests. */
+export async function readCardCrops(crops: {
+  number: HTMLCanvasElement;
+  numberWide: HTMLCanvasElement;
+  name: HTMLCanvasElement;
+}): Promise<OcrRead> {
+  const reader = await getReader();
+  progressListener?.('Reading the card number…');
+  const numberText = await recognizeBand(reader, crops.number, 'number');
+  const wide = fractionish(numberText) ? '' : await recognizeBand(reader, crops.numberWide, 'number');
+  progressListener?.('Reading the card name…');
+  const nameText = await recognizeBand(reader, crops.name, 'name');
   return { numberText: `${numberText}\n${wide}`, nameText };
 }
 

@@ -1,5 +1,4 @@
-// Where the printed collector number and the card name sit on a standard Pokémon card.
-// Fractions of the full photo so a tilted snap still mostly lands in the crop.
+// Where the printed collector number and the card name sit on a flattened 63:88 card.
 
 export interface NormRect {
   x: number;
@@ -9,11 +8,15 @@ export interface NormRect {
 }
 
 /** Bottom-left collector number, e.g. 011/086. */
-export const NUMBER_CROP: NormRect = { x: 0, y: 0.8, w: 0.62, h: 0.18 };
-/** Wider bottom band used when the tight crop misses the fraction. */
-export const NUMBER_CROP_WIDE: NormRect = { x: 0, y: 0.7, w: 0.8, h: 0.3 };
+export const NUMBER_CROP: NormRect = { x: 0, y: 0.82, w: 0.58, h: 0.16 };
+/** Wider bottom-left band when the tight crop misses the fraction. */
+export const NUMBER_CROP_WIDE: NormRect = { x: 0, y: 0.72, w: 0.72, h: 0.26 };
+/** Bottom-right band — older and some modern layouts put the number there. */
+export const NUMBER_CROP_RIGHT: NormRect = { x: 0.42, y: 0.82, w: 0.56, h: 0.16 };
 /** Name bar under the top border. */
-export const NAME_CROP: NormRect = { x: 0.04, y: 0.03, w: 0.78, h: 0.14 };
+export const NAME_CROP: NormRect = { x: 0.04, y: 0.035, w: 0.72, h: 0.12 };
+/** Artwork window used for a light perceptual hash. */
+export const ART_CROP: NormRect = { x: 0.08, y: 0.16, w: 0.84, h: 0.42 };
 
 export interface PixelRect {
   x: number;

@@ -45,8 +45,8 @@ export function nameSimilarity(a: string, b: string): number {
   if (x === y) return 1;
   const shorter = Math.min(x.length, y.length);
   const longer = Math.max(x.length, y.length);
-  // A clipped OCR name ("Pikachu e") can sit inside the real name. A tiny fragment should not.
-  if ((x.includes(y) || y.includes(x)) && shorter / longer >= 0.72) return 0.92;
+  // A clipped OCR name ("Pikachu e", "ikachy") or a typed prefix ("pika") can sit inside the real name.
+  if ((x.includes(y) || y.includes(x)) && shorter / longer >= 0.45 && shorter >= 3) return Math.min(0.94, 0.7 + shorter / longer / 2);
   const dist = levenshtein(x, y);
   return Math.max(0, 1 - dist / Math.max(x.length, y.length));
 }
@@ -62,17 +62,23 @@ export function rankMatches(parsed: ParsedCardText, cards: MatchCard[]): { match
   for (const card of cards) {
     const id = localIdParts(card.localId);
     if (!id) continue;
-    const numberMatch = parsed.number != null && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
+    const strictNumber = parsed.number != null && parsed.total != null;
+    const numberMatch = strictNumber && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
+    const softNumber = !strictNumber && parsed.number != null && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
     const totalMatch = parsed.total != null && (card.official === parsed.total || card.total === parsed.total);
-    if (parsed.number != null && !numberMatch) continue;
+    // A full printed fraction must match. A lone number (glare ate the slash) is only a soft hint —
+    // real camera photos often invent a stray digit, and a good name should still surface.
+    if (strictNumber && !numberMatch) continue;
     if (parsed.total != null && !totalMatch) continue;
     const nameScore = parsed.name ? bestNameScore(parsed.name, card.name) : 0;
-    if (parsed.number == null && nameScore < 0.8) continue;
-    if (parsed.number == null && parsed.total == null) continue;
+    if (parsed.number == null && parsed.total == null && nameScore < 0.72) continue;
+    if (parsed.number == null && parsed.total == null && !parsed.name) continue;
 
-    let score = nameScore * 0.4;
-    if (numberMatch) score += 0.4;
+    let score = nameScore * 0.5;
+    if (numberMatch) score += 0.35;
+    else if (softNumber) score += 0.12;
     if (totalMatch) score += 0.2;
+    if (nameScore >= 0.85) score += 0.08;
     if (parsed.prefix && id.prefix === parsed.prefix) score += 0.05;
     if (!parsed.prefix && id.prefix) score -= 0.05;
     if (nameScore >= 0.92) score += 0.05;
@@ -127,11 +133,16 @@ function prefixOk(parsed: string, card: string): boolean {
 
 function confidenceOf(matches: RankedMatch[]): MatchConfidence {
   const top = matches[0];
-  if (!top || !top.numberMatch || !top.totalMatch) return 'low';
+  if (!top) return 'low';
   const second = matches[1]?.score ?? 0;
   const gap = top.score - second;
-  if (top.nameScore >= 0.8 && gap >= 0.06) return 'high';
-  if (top.nameScore >= 0.45 || matches.length === 1) return 'medium';
+  if (top.numberMatch && top.totalMatch) {
+    if (top.nameScore >= 0.8 && gap >= 0.06) return 'high';
+    if (top.nameScore >= 0.45 || matches.length === 1) return 'medium';
+    return 'low';
+  }
+  // Name-only / partial OCR: useful for the typeahead path, never auto-add.
+  if (top.nameScore >= 0.85 && gap >= 0.05) return 'medium';
   return 'low';
 }
 

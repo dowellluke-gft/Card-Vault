@@ -85,6 +85,14 @@ describe('rankMatches', () => {
     expect(canAutoAdd('low')).toBe(false);
     expect(canAutoAdd()).toBe(false);
   });
+
+  it('keeps a near-name when only a lone wrong digit was read', () => {
+    const { matches } = rankMatches(parsed({ number: 3, name: 'Pikachy' }), [
+      card({ setId: '30th', setName: '30th', cardId: 'pika', localId: '025', name: 'Pikachu', official: 128 }),
+      card({ setId: '30th', setName: '30th', cardId: 'other', localId: '003', name: 'Oddish', official: 128 }),
+    ]);
+    expect(matches[0].card.cardId).toBe('pika');
+  });
 });
 
 describe('preferredVariant', () => {

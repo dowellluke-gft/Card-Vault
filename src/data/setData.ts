@@ -18,7 +18,7 @@ import { HttpError } from './http';
  * what lets IndexedDB keep serving a cached set; forgetting to bump leaves browsers on the old
  * pocket list until a manual refresh or the daily price update.
  */
-export const SET_SCHEMA = 16;
+export const SET_SCHEMA = 17;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -82,10 +82,9 @@ async function loadPart(
   let slots = cards.flatMap((c, i) => (c ? buildSlots(c, isPromoSet, setWide) : reused.get(briefs[i].id) ?? []));
   slots = ensureJumboSlot(slots);
   if (!isPromoSet) slots = addMissingReverseHolos(slots);
-  // Known scans and stand-in frames first, so a slow card API is not required to show a picture.
-  applyCardArt(slots, { pending: false });
-  // Prices are matched by card number, so each part is gap-filled against its own set.
-  // Gaps are filled from TCGplayer's own daily data first, then pokemontcg.io (which can lag).
+  // Live, name-verified fills first (TCGplayer product photos, then pokemontcg.io by name).
+  // Static fallbacks are fill-only afterwards — never run them first, or a bad audit entry can
+  // overwrite the good name-matched art that devices had before #26.
   await fillFromTcgplayer(set.id, slots);
   await fillMissingPrices(set.id, set.name, slots, set.cardCount?.total ?? briefs.length);
   withTcgplayerImages(slots);
@@ -239,7 +238,6 @@ async function loadPromoList(list: SetPromoList, previous: SetData | undefined):
       const card = await td.card(p.cardId);
       // ensureJumboSlot then re-tag so synthesized jumbo pockets land in Jumbo promos.
       const built = ensureJumboSlot(buildSlots(card, true)).map(tag);
-      applyCardArt(built, { pending: false });
       await fillFromTcgplayer(card.set?.id ?? promoSetId(p.cardId), built);
       await fillMissingPrices(card.set?.id ?? '', card.set?.name ?? list.fromSet, built);
       withTcgplayerImages(built);

@@ -3,7 +3,7 @@ dist
 .DS_Store
 *.log
 *.traineddata
-
 # generated nightly by scripts/build-sealed.mjs
 public/data/sealed/
 public/data/prices/
+.tmp-art/

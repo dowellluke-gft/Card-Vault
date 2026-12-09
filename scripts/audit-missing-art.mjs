@@ -399,7 +399,7 @@ async function recoverTcgdex(cards) {
         c.resolution = 'tcgdex-asset';
         c.image = result.ok ? low : high;
         c.high = hi.ok ? high : undefined;
-        c.replaces = Boolean(c.primary);
+        c.replaces = Boolean(c.primary && c.tried.some((t) => t.url === c.primary && t.ok === false && t.status >= 400));
         c.bytes = hi.ok ? hi.bytes : result.bytes;
         return;
       }
@@ -427,10 +427,42 @@ function findPtSet(sets, card) {
   return loose.length === 1 ? loose[0].id : null;
 }
 
+const sameName = (a, b) => {
+  const strip = (s) => norm(String(s || '').replace(/^basic\s+/i, ''));
+  const x = strip(a);
+  const y = strip(b);
+  return !!x && !!y && (x === y || x.startsWith(y) || y.startsWith(x));
+};
+
+/** Match a Card Vault card to a pokemontcg.io card by name — never by number alone. */
+function matchPtCard(card, ptCards, siblings) {
+  const byNum = new Map(ptCards.map((c) => [numKey(c.number), c]));
+  const numHit = byNum.get(numKey(card.number));
+  if (numHit && sameName(numHit.name, card.name)) return numHit;
+
+  const byName = new Map();
+  for (const c of [...ptCards].sort((a, b) => numKey(a.number).localeCompare(numKey(b.number), undefined, { numeric: true }))) {
+    const n = norm(c.name ?? '');
+    byName.set(n, [...(byName.get(n) ?? []), c]);
+  }
+  let group = byName.get(norm(card.name));
+  if (!group) {
+    const loose = [...byName.entries()].filter(([k]) => k.startsWith(norm(card.name)) || norm(card.name).startsWith(k));
+    if (loose.length === 1) group = loose[0][1];
+  }
+  if (!group?.length) return undefined;
+  if (group.length === 1) return group[0];
+  const ours = siblings
+    .filter((s) => sameName(s.name, card.name))
+    .sort((a, b) => numKey(a.number).localeCompare(numKey(b.number), undefined, { numeric: true }));
+  const i = ours.findIndex((s) => s.cardId === card.cardId);
+  return ours.length === group.length && i >= 0 ? group[i] : undefined;
+}
+
 async function recoverPtcg(cards) {
   const gaps = cards.filter((c) => c.kind === 'card' && !c.image && !c.unchecked);
   if (!gaps.length) return;
-  console.log(`pokemontcg.io recovery for ${gaps.length} cards…`);
+  console.log(`pokemontcg.io recovery for ${gaps.length} cards (name-verified only)…`);
   const sets = await loadPtSets();
   const bySet = new Map();
   for (const c of gaps) {
@@ -455,25 +487,21 @@ async function recoverPtcg(cards) {
         console.log(`  ${setId}: pokemontcg API failed (${e.message})`);
       }
     }
-    const byNum = new Map(ptCards.map((c) => [numKey(c.number), c]));
     await pool(list, 8, async (c) => {
-      const match = byNum.get(numKey(c.number));
+      // Fill-only: never overwrite a working image. Number-only URL guesses are forbidden —
+      // Classic Collection (me55c) uses original print numbers, so raw localId matching jumbled art (#26).
+      const match = matchPtCard(c, ptCards, list);
+      if (!match) return;
       const candidates = [];
-      if (match?.images?.large) candidates.push(['pokemontcg-large', match.images.large]);
-      if (match?.images?.small) candidates.push(['pokemontcg-small', match.images.small]);
-      if (!candidates.length && ptId) {
-        for (const local of localIdVariants(c.number).slice(0, 3)) {
-          candidates.push(['pokemontcg-large', `https://images.pokemontcg.io/${ptId}/${local}_hires.png`]);
-          candidates.push(['pokemontcg-small', `https://images.pokemontcg.io/${ptId}/${local}.png`]);
-        }
-      }
+      if (match.images?.large) candidates.push(['pokemontcg-large', match.images.large]);
+      if (match.images?.small) candidates.push(['pokemontcg-small', match.images.small]);
       let small;
       let large;
       for (const [source, url] of candidates) {
         const result = await probe(url);
         note(c, source, url, result);
         if (!result.ok) continue;
-        if (url.includes('_hires') || source === 'pokemontcg-large') large = { url, bytes: result.bytes };
+        if (url.includes('_hires') || url.includes('/large') || source === 'pokemontcg-large') large = { url, bytes: result.bytes };
         else small = { url, bytes: result.bytes };
         if (small && large) break;
       }
@@ -482,7 +510,8 @@ async function recoverPtcg(cards) {
       c.resolution = 'pokemontcg';
       c.image = best.url;
       c.high = large && large.url !== best.url ? large.url : undefined;
-      c.replaces = Boolean(c.primary);
+      // Only replace a catalog URL that this audit already probed as a hard miss (not a blank).
+      c.replaces = Boolean(c.primary && c.tried.some((t) => t.url === c.primary && t.ok === false && t.status >= 400));
       c.bytes = (large ?? small).bytes;
     });
     console.log(`  ${setId}: ${list.filter((c) => c.resolution === 'pokemontcg').length}/${list.length} via pokemontcg${ptId ? ` (${ptId})` : ' (no set match)'}`);
@@ -518,7 +547,7 @@ async function recoverTcgplayer(cards) {
       c.resolution = 'tcgplayer';
       c.image = url;
       c.high = hi.ok ? big : undefined;
-      c.replaces = Boolean(c.primary);
+      c.replaces = Boolean(c.primary && c.tried.some((t) => t.url === c.primary && t.ok === false && t.status >= 400));
       c.bytes = result.bytes;
       return;
     }

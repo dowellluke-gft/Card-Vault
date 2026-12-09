@@ -40,7 +40,8 @@ export function publicUrl(path: string | undefined, base?: string): string {
 }
 
 /**
- * Picture to store on a slot. Catalog URL wins when it exists and was not probed as broken.
+ * Picture to store on a slot. Fill-only by default: a working catalog / live-filled URL wins.
+ * `replaces` is only for URLs the art audit probed as a hard miss (404), never for blank→guess.
  * Otherwise the audited fallback, otherwise the local pending frame. Never empty.
  */
 export function pickArt(
@@ -49,6 +50,7 @@ export function pickArt(
   pending = PENDING_ART,
 ): string {
   const fb = map[slot.cardId];
+  if (slot.image && !fb?.replaces) return slot.image;
   if (fb?.image && (!slot.image || fb.replaces)) return fb.image;
   if (slot.image) return slot.image;
   return pending;

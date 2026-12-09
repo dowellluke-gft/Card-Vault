@@ -9,9 +9,11 @@ import { detectCardQuad, grayFromRgba } from './detectCard';
 import { computeMarginCrop, cropContainsCardWithMargin, CROP_MARGIN } from './flatten';
 import { CARD_ASPECT } from './geometry';
 
+// Opt-in: needs ffmpeg + network (TCGdex). CI keeps this skipped; agent runs with MARGIN_CROP_VISUAL=1.
+const live = !!process.env.MARGIN_CROP_VISUAL;
 const OUT =
   process.env.MARGIN_CROP_OUT ||
-  '/cursor/stores/bc-e7bc485b-9d15-4041-a93c-6175d4e8ddbc/media/scanner-margin-fix';
+  (live ? '/cursor/stores/bc-e7bc485b-9d15-4041-a93c-6175d4e8ddbc/media/scanner-margin-fix' : join(tmpdir(), 'cv-margin-out'));
 const WORK = mkdtempSync(join(tmpdir(), 'cv-margin-'));
 
 const SAMPLES = [
@@ -38,7 +40,7 @@ const SAMPLES = [
   },
 ];
 
-describe('margin-safe crop visuals (TCGdex composites)', () => {
+describe.skipIf(!live)('margin-safe crop visuals (TCGdex composites)', () => {
   it(
     'keeps all four card edges inside the processed crop with margin',
     async () => {

@@ -1,4 +1,13 @@
 import { useEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
+import { useCloud } from '../../cloud/sync';
+import {
+  aiIdentifyAvailable,
+  aiIdentifyEnabled,
+  identifyCardFromBlob,
+  setAiIdentifyEnabled,
+  useAiIdentifyEnabled,
+  visionToParsed,
+} from '../../lib/aiIdentify';
 import { useCatalog } from '../../lib/useCatalog';
 import { flattenCardPhoto, prepareRawFrame } from '../../lib/scan/flatten';
 import { fullFrameQuad, type Quad } from '../../lib/scan/geometry';
@@ -23,6 +32,9 @@ interface QueueItem {
   useOriginal: boolean;
   status: 'queued' | 'reading' | 'ready' | 'error' | 'done' | 'skipped';
   parsed?: ParsedCardText;
+  /** When set, crop retries reuse AI fields instead of burning another AI call. */
+  aiParsed?: ParsedCardText;
+  notice?: string;
   error?: string;
   result?: string;
 }
@@ -32,6 +44,8 @@ const MAX_QUEUE = 40;
 export function ScanCardsModal() {
   const open = useScanOpen();
   const { catalog } = useCatalog();
+  const cloud = useCloud();
+  const aiOn = useAiIdentifyEnabled();
   const [items, setItems] = useState<QueueItem[]>([]);
   const [camOn, setCamOn] = useState(false);
   const [camError, setCamError] = useState<string | null>(null);
@@ -87,15 +101,43 @@ export function ScanCardsModal() {
         quad: useOriginal ? undefined : override?.quad,
       });
 
-      setStatus('Reading the card (crop + original)…');
-      // Always try the processed crop and a letterboxed original so a bad crop cannot dead-end ID.
-      const originalFlat = useOriginal
-        ? result
-        : await flattenCardPhoto(item.raw, { useOriginal: true });
-      const { parsed } =
-        useOriginal
-          ? await readPreparedBands(prepareBandsFromCard(result.canvas)).then((r) => ({ parsed: r.parsed }))
-          : await readProcessedAndOriginal(result.canvas, originalFlat.canvas);
+      let parsed: ParsedCardText | undefined = item.aiParsed;
+      let aiParsed = item.aiParsed;
+      let notice = item.notice;
+      const tryAi =
+        !parsed &&
+        !override &&
+        aiIdentifyEnabled() &&
+        aiIdentifyAvailable() &&
+        !!cloud.user &&
+        navigator.onLine !== false;
+
+      if (tryAi) {
+        setStatus('Identifying with AI…');
+        try {
+          // Send a downscaled copy of the ORIGINAL photo — never the warped crop.
+          const vision = await identifyCardFromBlob(item.raw);
+          parsed = visionToParsed(vision);
+          aiParsed = parsed;
+          notice = undefined;
+        } catch {
+          notice = 'AI identify unavailable — using on-device reader.';
+        }
+      }
+
+      if (!parsed) {
+        setStatus('Reading the card (crop + original)…');
+        // Always try the processed crop and a letterboxed original so a bad crop cannot dead-end ID.
+        const originalFlat = useOriginal
+          ? result
+          : await flattenCardPhoto(item.raw, { useOriginal: true });
+        const ocr =
+          useOriginal
+            ? await readPreparedBands(prepareBandsFromCard(result.canvas)).then((r) => ({ parsed: r.parsed }))
+            : await readProcessedAndOriginal(result.canvas, originalFlat.canvas);
+        parsed = ocr.parsed;
+      }
+
       const stored = await downscaleJpeg(result.flat, 1024, 0.82);
       const previewUrl = URL.createObjectURL(stored);
       setItems((curr) =>
@@ -106,6 +148,8 @@ export function ScanCardsModal() {
             ...entry,
             status: 'ready',
             parsed,
+            aiParsed,
+            notice,
             stored,
             previewUrl,
             quad: result.quad,
@@ -150,8 +194,19 @@ export function ScanCardsModal() {
   return (
     <Modal title="Scan cards" onClose={closeScanCards} wide>
       <p className="muted small scan-privacy">
-        Photos stay on this device. Each snap is cropped to the card and flattened before it is read or saved. The reader does not upload the picture.
+        {aiOn && cloud.user
+          ? 'When AI identify is on, a downscaled copy of your photo is sent to xAI for identification. Card Vault does not store the upload. The saved binder photo stays on this device.'
+          : 'Photos stay on this device. Each snap is cropped to the card and flattened before it is read or saved. The on-device reader does not upload the picture.'}
       </p>
+      <label className="row small" style={{ gap: 6, marginBottom: 10 }} title="Send a downscaled photo to xAI for identification (requires sign-in)">
+        <input type="checkbox" checked={aiOn} onChange={(e) => setAiIdentifyEnabled(e.target.checked)} />
+        Use AI to identify cards
+      </label>
+      {aiOn && !cloud.user && (
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Sign in to use AI identify. Until then, scans use the on-device reader.
+        </p>
+      )}
 
       <div className="scan-capture">
         <video ref={videoRef} className="scan-video" playsInline muted autoPlay style={{ display: camOn ? 'block' : 'none' }} />
@@ -257,6 +312,11 @@ export function ScanCardsModal() {
 
       {active && active.status === 'ready' && active.parsed && (
         <>
+          {active.notice && (
+            <p className="muted small" role="status">
+              {active.notice}
+            </p>
+          )}
           {active.error && <div className="error-box">{active.error}</div>}
           <ScanConfirm
             key={`${active.id}:${active.useOriginal}:${active.previewUrl}`}
@@ -267,6 +327,7 @@ export function ScanCardsModal() {
             catalog={catalog}
             quad={active.quad}
             useOriginal={active.useOriginal}
+            preferAiName={!!active.aiParsed}
             onUseOriginal={(on) => void reprocess(active.id, { useOriginal: on })}
             onApplyQuad={(next) => void reprocess(active.id, { quad: next, useOriginal: false })}
             onDone={(summary) => mark(active.id, 'done', summary)}

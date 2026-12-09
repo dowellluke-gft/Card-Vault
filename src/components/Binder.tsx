@@ -18,6 +18,7 @@ import {
   useCelebrationsEnabled,
   type CelebrateOrigin,
 } from '../lib/celebration';
+import { setAiIdentifyEnabled, useAiIdentifyEnabled } from '../lib/aiIdentify';
 import { sortSlotsForList } from '../lib/collectionList';
 import { setCollectionViewMode, useCollectionViewMode } from '../lib/collectionView';
 import { useSealed } from '../lib/useSealed';
@@ -81,6 +82,7 @@ export function Binder({ setId }: { setId: string }) {
   const [tab, setTab] = useSessionState<'cards' | 'sealed'>(`cv:tab:${setId}`, 'cards');
   const [highlightMissing, setHighlightMissing] = useSessionState<boolean>(`cv:hl-missing:${setId}`, true);
   const celebrationsOn = useCelebrationsEnabled();
+  const aiIdentifyOn = useAiIdentifyEnabled();
   const viewMode = useCollectionViewMode();
   const sealed = useSealed(setId);
   const [rarity, setRarity] = useState('');
@@ -427,6 +429,18 @@ export function Binder({ setId }: { setId: string }) {
                 onChange={(e) => setCelebrationsEnabled(e.target.checked)}
               />
               Celebrations
+            </label>
+            <label
+              className="row small"
+              style={{ gap: 5 }}
+              title="Send a downscaled scan photo to xAI for identification (requires sign-in)"
+            >
+              <input
+                type="checkbox"
+                checked={aiIdentifyOn}
+                onChange={(e) => setAiIdentifyEnabled(e.target.checked)}
+              />
+              Use AI to identify cards
             </label>
             {extraSuggestions.length > 0 && (
               <button className="btn small accent" onClick={() => setShowExtras(true)}>

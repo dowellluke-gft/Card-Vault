@@ -107,12 +107,17 @@ export async function flattenCardPhoto(
       };
     }
 
-    // Default: axis-aligned contain crop (no stretch). Only warp when confidently skewed.
-    if (detected.warpWorthy && detected.confidence >= 0.55) {
+    // Default: axis-aligned contain crop (no stretch). Perspective warp only when the
+    // detector is very sure — never stretch a flat / near-full-frame phone photo.
+    if (detected.warpWorthy && detected.confidence >= 0.7 && detected.method === 'mask') {
       const warped = warpQuadToCard(canvas, canvas.width, canvas.height, detected.quad);
       const safe = letterboxToCard(canvas);
-      // Prefer the less destructive result when the warp clips heavily (black borders).
-      if (blackBorderRatio(warped.canvas) > 0.12 && blackBorderRatio(safe.canvas) < blackBorderRatio(warped.canvas)) {
+      const warpedOk = warpedLooksLikeCard(warped.canvas);
+      // Prefer the less destructive result when the warp clips heavily or aspect drifts.
+      if (
+        !warpedOk ||
+        (blackBorderRatio(warped.canvas) > 0.12 && blackBorderRatio(safe.canvas) < blackBorderRatio(warped.canvas))
+      ) {
         const flat = await canvasToJpeg(safe.canvas, 0.85);
         return {
           flat,
@@ -129,7 +134,7 @@ export async function flattenCardPhoto(
         canvas: warped.canvas,
         quad: detected.quad,
         confidence: detected.confidence,
-        method: detected.method === 'aabb' ? 'aabb' : 'mask',
+        method: 'mask',
         warped: true,
       };
     }
@@ -211,4 +216,32 @@ function blackBorderRatio(canvas: HTMLCanvasElement) {
   }
   const borderPixels = width * height - Math.max(0, width - 2 * band) * Math.max(0, height - 2 * band);
   return borderPixels ? dark / borderPixels : 0;
+}
+
+/** Reject warps that empty the frame or leave a non-card aspect content box. */
+function warpedLooksLikeCard(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return false;
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let minX = width;
+  let minY = height;
+  let maxX = 0;
+  let maxY = 0;
+  let bright = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (data[i] + data[i + 1] + data[i + 2] < 48) continue;
+      bright++;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (bright / (width * height) < 0.35) return false;
+  const bw = Math.max(1, maxX - minX);
+  const bh = Math.max(1, maxY - minY);
+  const ratio = bw / bh / CARD_ASPECT;
+  return ratio >= 0.82 && ratio <= 1.22;
 }

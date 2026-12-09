@@ -188,6 +188,73 @@ export function softLoneNumber(text: string): number | null {
   return findLoneNumber(text)?.number ?? null;
 }
 
+/**
+ * Prefer the stronger of two OCR parses (processed crop vs original photo).
+ * Hard NNN/TTT fractions beat stamps; catalog-snapped names beat junk.
+ */
+export function mergeParsedReads(a: ParsedCardText, b: ParsedCardText): ParsedCardText {
+  const pickNumber = preferNumber(a, b);
+  const pickName = preferName(a, b);
+  const collectionIndex = a.collectionIndex ?? b.collectionIndex ?? null;
+  const setCode = a.setCode || b.setCode || (collectionIndex != null ? '30C' : '');
+  return {
+    number: pickNumber.number,
+    prefix: pickNumber.prefix,
+    total: pickNumber.total,
+    name: pickName.name,
+    setCode,
+    regulationMark: a.regulationMark || b.regulationMark,
+    isPromo: a.isPromo || b.isPromo,
+    collectionIndex,
+    nameSnapped: pickName.nameSnapped,
+    hasHardFraction: !!(a.hasHardFraction || b.hasHardFraction) && pickNumber.total != null,
+    rawNumber: [a.rawNumber, b.rawNumber].filter(Boolean).join('\n'),
+    rawName: [a.rawName, b.rawName].filter(Boolean).join('\n'),
+  };
+}
+
+function preferNumber(a: ParsedCardText, b: ParsedCardText): Pick<ParsedCardText, 'number' | 'prefix' | 'total'> {
+  const score = (p: ParsedCardText) => {
+    let s = 0;
+    if (p.hasHardFraction && p.number != null && p.total != null) {
+      s += 10;
+      if (p.total >= 60) s += 3;
+      if (p.total === 128) s += 2; // 30th Celebration set total
+      if (p.number !== p.total) s += 1;
+    } else if (p.number != null) s += 2;
+    if (p.prefix) s += 1;
+    return s;
+  };
+  return score(b) > score(a)
+    ? { number: b.number, prefix: b.prefix, total: b.total }
+    : { number: a.number, prefix: a.prefix, total: a.total };
+}
+
+function preferName(a: ParsedCardText, b: ParsedCardText): Pick<ParsedCardText, 'name' | 'nameSnapped'> {
+  const score = (p: ParsedCardText) => {
+    if (!p.name) return 0;
+    let s = p.name.length >= 4 ? 4 : 2;
+    if (p.nameSnapped) s += 3;
+    if (/pika/i.test(p.name)) s += 1;
+    return s;
+  };
+  return score(b) > score(a)
+    ? { name: b.name, nameSnapped: b.nameSnapped }
+    : { name: a.name, nameSnapped: a.nameSnapped };
+}
+
+/** How complete an OCR parse is — used to keep ranked candidates even when confidence is low. */
+export function parseStrength(parsed: ParsedCardText): number {
+  let s = 0;
+  if (parsed.hasHardFraction && parsed.number != null && parsed.total != null) s += 8;
+  else if (parsed.number != null) s += 2;
+  if (parsed.name) s += parsed.nameSnapped ? 5 : 3;
+  if (parsed.collectionIndex != null) s += 4;
+  if (parsed.setCode) s += 2;
+  if (parsed.isPromo) s += 2;
+  return s;
+}
+
 /** Rebuild a parse from the confirm-step fields (number, set total, name). */
 export function parsedFromFields(number: string, total: string, name: string): ParsedCardText {
   const left = number.trim();

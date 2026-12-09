@@ -9,11 +9,11 @@ export interface NormRect {
 
 /**
  * Bottom-left collector number only (e.g. 052/128). Kept narrow so the 30th
- * Celebration / logo stamp at bottom-center cannot leak into the OCR band.
+ * Celebration NN/30 stamp to the right of the number cannot dominate OCR.
  */
-export const NUMBER_CROP: NormRect = { x: 0.02, y: 0.88, w: 0.42, h: 0.1 };
+export const NUMBER_CROP: NormRect = { x: 0.02, y: 0.88, w: 0.36, h: 0.1 };
 /** Slightly taller bottom-left band when the tight crop misses the fraction. */
-export const NUMBER_CROP_WIDE: NormRect = { x: 0.01, y: 0.84, w: 0.5, h: 0.14 };
+export const NUMBER_CROP_WIDE: NormRect = { x: 0.01, y: 0.84, w: 0.44, h: 0.14 };
 /** Bottom-right band — older and some modern layouts put the number there. */
 export const NUMBER_CROP_RIGHT: NormRect = { x: 0.48, y: 0.88, w: 0.5, h: 0.1 };
 /**

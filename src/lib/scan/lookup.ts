@@ -134,10 +134,59 @@ export async function lookupRanked(
     ranked = await rankWithOptionalArt(parsed, ranked.matches.map((m) => m.card), artCanvas, ranked.matches);
   }
 
+  // Celebration stamp alone (or with a failed crop) — always surface the mapped Pikachu.
+  if (ranked.matches.length === 0 && parsed.collectionIndex != null) {
+    const binding = celebrationBindingFromIndex(parsed.collectionIndex);
+    if (binding) {
+      const soft: MatchCard = {
+        setId: binding.setId,
+        setName: '30th Celebration',
+        official: binding.originalTotal,
+        total: 161,
+        cardId: binding.cardId,
+        localId: binding.localId,
+        name: binding.name,
+      };
+      ranked = {
+        matches: [
+          {
+            card: soft,
+            score: 0.4,
+            nameScore: parsed.name ? nameSimilarity(parsed.name, binding.name) : 0.5,
+            numberMatch: parsed.number === binding.originalNumber,
+            totalMatch: parsed.total === binding.originalTotal,
+            setMatch: true,
+            nameMatch: !parsed.name || nameSimilarity(parsed.name, binding.name) >= 0.72,
+            symbolMatch: false,
+          },
+        ],
+        confidence: 'low',
+      };
+    }
+  }
+
   // When name OCR is empty/garbage, fall back to art-hash ranking over a wider pool.
   if (ranked.matches.length === 0 && artCanvas && !parsed.name) {
     const broad = await loadArtFallbackPool(sets, startedIds);
     ranked = await rankWithOptionalArt(parsed, broad, artCanvas);
+  }
+
+  // Last resort: name-only catalog search so the UI never ends on an empty list when we read a name.
+  if (ranked.matches.length === 0 && parsed.name && parsed.name.trim().length >= 2) {
+    const named = await searchCardsByName(parsed.name, [], 12);
+    ranked = {
+      matches: named.map((hit) => ({
+        card: enrichSet(hit.card, sets),
+        score: Math.min(0.45, hit.score),
+        nameScore: hit.score,
+        numberMatch: false,
+        totalMatch: false,
+        setMatch: false,
+        nameMatch: hit.score >= 0.72,
+        symbolMatch: false,
+      })),
+      confidence: 'low',
+    };
   }
 
   const identity = identifyFromOcr({

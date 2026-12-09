@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { href, useRoute } from './lib/router';
 import { BackupModal } from './components/BackupModal';
-import { useUpdateAvailable } from './lib/updateCheck';
+import { applyPendingUpdate, useUpdateAvailable } from './lib/updateCheck';
 import { AccountBar } from './components/Account';
 import { ConfirmHost } from './lib/confirm';
 import { ToastHost } from './lib/toast';
@@ -93,12 +93,8 @@ export function App() {
       <InstallHint />
       {updateReady && (
         <div className="update-bar" role="status">
-          A new version of Card Vault is ready.
-          <button
-            className="btn small accent"
-            // a fresh address skips any old copy the browser kept
-            onClick={() => location.replace(`${location.pathname}?v=${Date.now()}${location.hash}`)}
-          >
+          A new version of Card Vault is ready — reload so scans use the latest crop fix.
+          <button className="btn small accent" onClick={() => void applyPendingUpdate()}>
             Reload
           </button>
         </div>

@@ -11,14 +11,14 @@ function registerServiceWorker() {
   const swUrl = `${import.meta.env.BASE_URL}sw.js`;
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register(swUrl)
+      // Never serve a cached copy of sw.js itself — iPhone PWAs otherwise keep old scanners.
+      .register(swUrl, { updateViaCache: 'none' })
       .then((reg) => {
-        // Pick up a newly deployed sw.js without waiting for a full browser navigation cycle.
         const ping = () => {
           void reg.update();
         };
         ping();
-        setInterval(ping, 15 * 60 * 1000);
+        setInterval(ping, 5 * 60 * 1000);
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') ping();
         });

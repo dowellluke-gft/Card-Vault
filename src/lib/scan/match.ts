@@ -78,8 +78,13 @@ export function nameSimilarity(a: string, b: string): number {
   if (x === y) return 1;
   const shorter = Math.min(x.length, y.length);
   const longer = Math.max(x.length, y.length);
-  // A clipped OCR name ("Pikachu e", "ikachy") or a typed prefix ("pika") can sit inside the real name.
-  if ((x.includes(y) || y.includes(x)) && shorter / longer >= 0.45 && shorter >= 3) return Math.min(0.94, 0.7 + shorter / longer / 2);
+  // Typed/OCR prefixes ("pika" → Pikachu). Require a true prefix/suffix — not a mid-string
+  // accident like "weedle" inside "sewaddle".
+  if (shorter >= 3 && shorter / longer >= 0.45) {
+    if (x.startsWith(y) || y.startsWith(x) || x.endsWith(y) || y.endsWith(x)) {
+      return Math.min(0.94, 0.7 + shorter / longer / 2);
+    }
+  }
   const dist = levenshtein(x, y);
   return Math.max(0, 1 - dist / Math.max(x.length, y.length));
 }
@@ -156,26 +161,27 @@ export function rankMatches(parsed: ParsedCardText, cards: MatchCard[]): { match
     );
     if (collectionHit) setMatch = true;
 
-    // Reject strong name disagreements even if number somehow aligned.
-    if (parsed.name && nameScore < 0.4 && nameScore > 0 && numberMatch && !collectionHit) continue;
-
     // A full printed fraction is a strong signal but not exclusive when the name is clear.
-    if (hasFraction && !numberMatch && !(parsed.name && nameScore >= 0.85) && !collectionHit) continue;
-    if (parsed.total != null && !totalMatch && !(parsed.name && nameScore >= 0.85) && !setMatch && !collectionHit) continue;
+    if (hasFraction && !numberMatch && !(parsed.name && nameScore >= 0.72) && !collectionHit) continue;
+    if (parsed.total != null && !totalMatch && !(parsed.name && nameScore >= 0.72) && !setMatch && !collectionHit) continue;
     if (parsed.number == null && parsed.total == null && !parsed.setCode && !celebration && nameScore < 0.55) continue;
     if (parsed.number == null && parsed.total == null && !parsed.setCode && !parsed.name && !celebration) continue;
 
-    let score = nameScore * 0.45;
-    if (numberMatch) score += 0.22;
-    if (totalMatch) score += 0.14;
-    if (setMatch) score += 0.16;
+    // Name-first scoring: a clear name must outrank number/total-only hits for other Pokémon.
+    let score = nameScore * 0.5;
+    if (numberMatch) score += 0.2;
+    if (totalMatch) score += 0.12;
+    if (setMatch) score += 0.14;
     if (collectionHit) score += 0.2;
     if (parsed.isPromo && card.isPromoSet) score += 0.08;
     if (parsed.isPromo && !card.isPromoSet) score -= 0.05;
-    if (nameScore >= 0.85) score += 0.06;
+    if (nameScore >= 0.85) score += 0.08;
+    if (nameScore >= 0.92) score += 0.05;
     if (parsed.prefix && id.prefix === parsed.prefix) score += 0.04;
     if (!parsed.prefix && id.prefix && !parsed.isPromo) score -= 0.04;
-    if (nameScore >= 0.92) score += 0.04;
+    // Conflicting name + matching number: keep as a low candidate, never the winner.
+    if (numberMatch && totalMatch && parsed.name && nameScore < 0.45 && nameScore > 0) score -= 0.28;
+    if (numberMatch && parsed.name && nameScore < 0.35) score -= 0.12;
     // Penalize set-code mismatches so same-number cards across sets separate cleanly.
     if (codeIds && codeIds.size && !codeIds.has(card.setId) && !collectionHit) score -= 0.12;
 
@@ -199,8 +205,24 @@ export function rankMatches(parsed: ParsedCardText, cards: MatchCard[]): { match
 
     ranked.push(row);
   }
-  ranked.sort((a, b) => b.score - a.score || b.nameScore - a.nameScore || a.card.setName.localeCompare(b.card.setName));
-  const matches = ranked.slice(0, 8);
+  ranked.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.nameScore - a.nameScore ||
+      (b.numberMatch === a.numberMatch ? 0 : b.numberMatch ? 1 : -1) ||
+      a.card.setName.localeCompare(b.card.setName),
+  );
+
+  // When a clear name hit exists, drop unrelated number/total-only Pokémon (Weedle vs Snivy #001).
+  const nameHits = ranked.filter((m) => m.nameScore >= 0.72);
+  const filtered =
+    nameHits.length > 0
+      ? ranked.filter(
+          (m) => m.nameScore >= 0.72 || nameHits.some((h) => h.card.name === m.card.name),
+        )
+      : ranked;
+
+  const matches = (filtered.length ? filtered : ranked).slice(0, 8);
   return { matches, confidence: confidenceOf(matches, parsed) };
 }
 

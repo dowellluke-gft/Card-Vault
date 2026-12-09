@@ -9,7 +9,7 @@ import {
   visionToParsed,
 } from '../../lib/aiIdentify';
 import { useCatalog } from '../../lib/useCatalog';
-import { flattenCardPhoto, prepareRawFrame } from '../../lib/scan/flatten';
+import { flattenCardPhoto, prepareRawFrame, rawFrameCanvas } from '../../lib/scan/flatten';
 import { fullFrameQuad, type Quad } from '../../lib/scan/geometry';
 import { downscaleJpeg } from '../../lib/scan/imageFile';
 import { onReaderProgress, readProcessedAndOriginal, readPreparedBands, releaseReader } from '../../lib/scan/ocr';
@@ -127,14 +127,11 @@ export function ScanCardsModal() {
 
       if (!parsed) {
         setStatus('Reading the card (crop + original)…');
-        // Always try the processed crop and a letterboxed original so a bad crop cannot dead-end ID.
-        const originalFlat = useOriginal
-          ? result
-          : await flattenCardPhoto(item.raw, { useOriginal: true });
-        const ocr =
-          useOriginal
-            ? await readPreparedBands(prepareBandsFromCard(result.canvas)).then((r) => ({ parsed: r.parsed }))
-            : await readProcessedAndOriginal(result.canvas, originalFlat.canvas);
+        // On-device fallback: processed crop + raw phone frame (generous bottom third)
+        // so a bad AABB crop cannot dead-end ID by shaving the number strip.
+        const ocr = useOriginal
+          ? await readPreparedBands(prepareBandsFromCard(result.canvas)).then((r) => ({ parsed: r.parsed }))
+          : await readProcessedAndOriginal(result.canvas, await rawFrameCanvas(item.raw));
         parsed = ocr.parsed;
       }
 

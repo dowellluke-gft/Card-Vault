@@ -6,6 +6,9 @@ import {
   NUMBER_CROP,
   NUMBER_CROP_RIGHT,
   NUMBER_CROP_WIDE,
+  ORIGINAL_BOTTOM_LEFT,
+  ORIGINAL_BOTTOM_STRIP,
+  ORIGINAL_NAME_BAND,
   cropPixels,
   type NormRect,
 } from './crops';
@@ -44,6 +47,24 @@ export function prepareBandsFromCard(card: HTMLCanvasElement): PreparedBands {
     numberRight: bandPasses(card, w, h, NUMBER_CROP_RIGHT, 3, 'number'),
     name: bandPasses(card, w, h, NAME_CROP, 3, 'name'),
     art: renderCrop(card, w, h, ART_CROP, 1, 'contrast', 1.2),
+    width: w,
+    height: h,
+  };
+}
+
+/**
+ * OCR bands from the original photo (letterboxed or raw). Uses a generous bottom
+ * third so a processed crop that shaved the number strip cannot dead-end ID.
+ */
+export function prepareBandsFromOriginalFrame(frame: HTMLCanvasElement): PreparedBands {
+  const w = frame.width;
+  const h = frame.height;
+  return {
+    numberLeft: bandPasses(frame, w, h, ORIGINAL_BOTTOM_LEFT, 2.5, 'number'),
+    numberWide: bandPasses(frame, w, h, ORIGINAL_BOTTOM_STRIP, 2, 'number'),
+    numberRight: bandPasses(frame, w, h, NUMBER_CROP_RIGHT, 2.5, 'number'),
+    name: bandPasses(frame, w, h, ORIGINAL_NAME_BAND, 2.5, 'name'),
+    art: renderCrop(frame, w, h, ART_CROP, 1, 'contrast', 1.2),
     width: w,
     height: h,
   };

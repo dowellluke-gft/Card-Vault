@@ -173,6 +173,9 @@ function letterboxToCard(source: HTMLCanvasElement) {
 
 /**
  * Axis-aligned crop of the quad's bounding box, then contain into 63:88 without stretching.
+ * Padding only ever expands outward — never trim into the detected card edges. Extra vertical
+ * pad protects the name band and the bottom number strip. When the padded box covers most of
+ * the frame (or hugs the bottom), letterbox the whole original instead.
  */
 function axisAlignedContain(source: HTMLCanvasElement, normQuad: Quad): HTMLCanvasElement {
   const [tl, tr, br, bl] = normQuad;
@@ -180,12 +183,24 @@ function axisAlignedContain(source: HTMLCanvasElement, normQuad: Quad): HTMLCanv
   const maxX = Math.max(tl.x, tr.x, br.x, bl.x) * source.width;
   const minY = Math.min(tl.y, tr.y, br.y, bl.y) * source.height;
   const maxY = Math.max(tl.y, tr.y, br.y, bl.y) * source.height;
-  const padX = (maxX - minX) * 0.02;
-  const padY = (maxY - minY) * 0.02;
+  const boxW = Math.max(1, maxX - minX);
+  const boxH = Math.max(1, maxY - minY);
+  const padX = boxW * 0.06;
+  const padTop = boxH * 0.08;
+  const padBottom = boxH * 0.14;
   const sx = Math.max(0, Math.floor(minX - padX));
-  const sy = Math.max(0, Math.floor(minY - padY));
-  const sw = Math.max(1, Math.min(source.width - sx, Math.ceil(maxX - minX + padX * 2)));
-  const sh = Math.max(1, Math.min(source.height - sy, Math.ceil(maxY - minY + padY * 2)));
+  const sy = Math.max(0, Math.floor(minY - padTop));
+  const ex = Math.min(source.width, Math.ceil(maxX + padX));
+  const ey = Math.min(source.height, Math.ceil(maxY + padBottom));
+  const sw = Math.max(1, ex - sx);
+  const sh = Math.max(1, ey - sy);
+
+  // Unsure / nearly full / bottom strip at frame edge → keep the whole original photo.
+  const area = (sw * sh) / (source.width * source.height);
+  const hugsBottom = ey >= source.height - 2 || maxY >= source.height * 0.96;
+  if (area >= 0.78 || hugsBottom) {
+    return letterboxToCard(source).canvas;
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = FLAT_WIDTH;
@@ -199,6 +214,32 @@ function axisAlignedContain(source: HTMLCanvasElement, normQuad: Quad): HTMLCanv
   const dh = sh * scale;
   ctx.drawImage(source, sx, sy, sw, sh, (FLAT_WIDTH - dw) / 2, (FLAT_HEIGHT - dh) / 2, dw, dh);
   return canvas;
+}
+
+/** Expose letterbox for OCR of the original frame (bottom-third / name-band reads). */
+export function letterboxOriginal(source: HTMLCanvasElement) {
+  return letterboxToCard(source);
+}
+
+/**
+ * Draw the raw photo onto a canvas without forcing 63:88. OCR of the bottom third
+ * must use this — letterboxing a tall phone frame moves the number strip off the
+ * card-relative bands.
+ */
+export async function rawFrameCanvas(raw: Blob, maxEdge = 1280): Promise<HTMLCanvasElement> {
+  const bitmap = await loadBitmap(raw);
+  try {
+    const { width, height } = fittedSize(bitmap.width, bitmap.height, maxEdge);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return canvas;
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    return canvas;
+  } finally {
+    bitmap.close();
+  }
 }
 
 function blackBorderRatio(canvas: HTMLCanvasElement) {

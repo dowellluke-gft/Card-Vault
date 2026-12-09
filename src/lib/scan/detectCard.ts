@@ -20,9 +20,15 @@ export interface DetectResult {
   skipCrop: boolean;
 }
 
-/** Prefer a slightly loose crop over clipping the name/HP band or border. */
-const OUTSET = 0.04;
-const AABB_PAD = 0.06;
+/**
+ * Prefer a loose crop over clipping the name/HP band or the bottom number strip
+ * (set symbol, NNN/TTT, regulation mark). Bottom/top need more pad than the sides
+ * because those printed bands are darker than the art and fall out of the blob.
+ */
+const OUTSET = 0.06;
+const OUTSET_Y = 0.1;
+const AABB_PAD_X = 0.08;
+const AABB_PAD_Y = 0.12;
 
 /**
  * Brightness segmentation against a dark (or light) border, then four extreme points
@@ -59,15 +65,16 @@ export function detectCardQuad(gray: GrayImage): DetectResult {
   }
   const fill = on / (w * h);
 
-  // Card already fills most of the frame (or mask failed) — do not invent corners.
-  if (fill < 0.08 || fill > 0.88) {
-    const skipCrop = fill > 0.72 || (frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18 && fill > 0.55);
+  // Card already fills most of the frame (or mask failed) — keep the whole photo.
+  // Near-full frames are exactly when AABB tends to shave the darker bottom strip.
+  if (fill < 0.08 || fill > 0.82) {
+    const skipCrop = fill > 0.65 || (frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18 && fill > 0.5);
     return {
       quad: fullFrameQuad(),
       confidence: fill > 0.85 ? 0.35 : 0.1,
       method: 'full',
       warpWorthy: false,
-      skipCrop,
+      skipCrop: skipCrop || fill > 0.82,
     };
   }
 
@@ -83,7 +90,7 @@ export function detectCardQuad(gray: GrayImage): DetectResult {
     // Fall through to AABB / full rather than trusting a finger corner.
   }
 
-  const expanded = expandCorners(extreme, OUTSET, w, h);
+  const expanded = expandCornersAsymmetric(extreme, OUTSET, OUTSET_Y, w, h);
   const extremeQuad = orderQuad(expanded.map((p) => ({ x: clamp01(p.x / (w - 1)), y: clamp01(p.y / (h - 1)) })));
   const quality = assessQuad(expanded, w, h, blobArea);
 
@@ -92,23 +99,37 @@ export function detectCardQuad(gray: GrayImage): DetectResult {
       0.25,
       Math.min(0.95, 0.35 + quality.aspectScore * 0.25 + quality.angleScore * 0.25 + (1 - Math.abs(fill - 0.45)) * 0.15),
     );
+    // Large inset cards that sit near the frame bottom — keep full frame rather than risk clipping the strip.
+    if (nearFrameBottom(expanded, h) || quality.area >= 0.72) {
+      return {
+        quad: fullFrameQuad(),
+        confidence: conf * 0.85,
+        method: 'full',
+        warpWorthy: false,
+        skipCrop: true,
+      };
+    }
     return {
       quad: extremeQuad,
       confidence: conf,
       method: 'mask',
-      warpWorthy: quality.warpWorthy && conf >= 0.55,
+      warpWorthy: quality.warpWorthy && conf >= 0.7,
       skipCrop: false,
     };
   }
 
-  // Extreme corners clipped a glare spike / finger — use a looser AABB with margin.
-  const aabb = aabbCorners(blob, AABB_PAD, w, h);
+  // Extreme corners clipped a glare spike / finger — use a looser AABB with extra top/bottom margin.
+  const aabb = aabbCorners(blob, AABB_PAD_X, AABB_PAD_Y, w, h);
   const aabbQuadNorm = orderQuad(aabb.map((p) => ({ x: clamp01(p.x / (w - 1)), y: clamp01(p.y / (h - 1)) })));
   const aabbArea = quadArea(aabbQuadNorm);
-  if (aabbArea >= 0.2 && aabbArea <= 0.95) {
+  if (aabbArea >= 0.2 && aabbArea <= 0.98) {
     const aabbQuality = assessQuad(aabb, w, h, blobArea);
-    // Near-full AABB on a near-card frame → skip crop.
-    if (aabbArea >= 0.82 && frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18) {
+    // Near-full AABB, near-card frame, or bottom hugging the frame → keep the whole photo.
+    if (
+      aabbArea >= 0.72 ||
+      nearFrameBottom(aabb, h) ||
+      (aabbArea >= 0.65 && frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18)
+    ) {
       return {
         quad: fullFrameQuad(),
         confidence: 0.3,
@@ -301,32 +322,40 @@ function extremeCorners(mask: Uint8Array, w: number, _h: number, blob: BlobInfo)
   ];
 }
 
-/** Push corners outward from the centroid so the warp keeps the printed border + a small margin. */
-function expandCorners(corners: Point[], outset: number, w: number, h: number): Point[] {
+/** Push corners outward from the centroid; more vertical pad so name/number bands survive. */
+function expandCornersAsymmetric(corners: Point[], outsetX: number, outsetY: number, w: number, h: number): Point[] {
   const cx = corners.reduce((s, p) => s + p.x, 0) / corners.length;
   const cy = corners.reduce((s, p) => s + p.y, 0) / corners.length;
   return corners.map((p) => ({
-    x: Math.max(0, Math.min(w - 1, p.x + (p.x - cx) * outset)),
-    y: Math.max(0, Math.min(h - 1, p.y + (p.y - cy) * outset)),
+    x: Math.max(0, Math.min(w - 1, p.x + (p.x - cx) * outsetX)),
+    y: Math.max(0, Math.min(h - 1, p.y + (p.y - cy) * outsetY)),
   }));
 }
 
 /** Axis-aligned box around the blob with padding — safer than a clipped extreme-corner quad. */
-function aabbCorners(blob: BlobInfo, padFrac: number, w: number, h: number): Point[] {
+function aabbCorners(blob: BlobInfo, padFracX: number, padFracY: number, w: number, h: number): Point[] {
   const bw = Math.max(1, blob.maxX - blob.minX);
   const bh = Math.max(1, blob.maxY - blob.minY);
-  const padX = bw * padFrac + 2;
-  const padY = bh * padFrac + 2;
+  const padX = bw * padFracX + 2;
+  // Extra bottom pad: the collector-number strip is darker than the art and often exits the blob.
+  const padTop = bh * padFracY + 2;
+  const padBottom = bh * Math.max(padFracY, 0.14) + 4;
   const minX = Math.max(0, blob.minX - padX);
-  const minY = Math.max(0, blob.minY - padY);
+  const minY = Math.max(0, blob.minY - padTop);
   const maxX = Math.min(w - 1, blob.maxX + padX);
-  const maxY = Math.min(h - 1, blob.maxY + padY);
+  const maxY = Math.min(h - 1, blob.maxY + padBottom);
   return [
     { x: minX, y: minY },
     { x: maxX, y: minY },
     { x: maxX, y: maxY },
     { x: minX, y: maxY },
   ];
+}
+
+/** True when any corner sits near the bottom of the frame (number strip at risk). */
+function nearFrameBottom(corners: Point[], h: number) {
+  const margin = Math.max(4, Math.round(h * 0.04));
+  return corners.some((p) => p.y >= h - 1 - margin);
 }
 
 function dist(a: Point, b: Point) {

@@ -18,6 +18,8 @@ import {
   useCelebrationsEnabled,
   type CelebrateOrigin,
 } from '../lib/celebration';
+import { sortSlotsForList } from '../lib/collectionList';
+import { setCollectionViewMode, useCollectionViewMode } from '../lib/collectionView';
 import { useSealed } from '../lib/useSealed';
 import { takeBinderJump } from '../lib/binderJump';
 import { ALL, defaultCopyView, ownedCountFor, resolveCopyView, type CopyView } from '../store/stats';
@@ -25,6 +27,7 @@ import type { Slot } from '../data/types';
 import { BackIcon } from './Icons';
 import { SetLogo } from './SetLogo';
 import { BinderSpread } from './BinderSpread';
+import { CollectionList, CollectionListRow } from './CollectionList';
 import { Pocket } from './Pocket';
 import { CopySwitcher, ManageCopies } from './CopyControls';
 import { CopiesEditor } from './CopiesEditor';
@@ -78,6 +81,7 @@ export function Binder({ setId }: { setId: string }) {
   const [tab, setTab] = useSessionState<'cards' | 'sealed'>(`cv:tab:${setId}`, 'cards');
   const [highlightMissing, setHighlightMissing] = useSessionState<boolean>(`cv:hl-missing:${setId}`, true);
   const celebrationsOn = useCelebrationsEnabled();
+  const viewMode = useCollectionViewMode();
   const sealed = useSealed(setId);
   const [rarity, setRarity] = useState('');
   const [variant, setVariant] = useState('');
@@ -152,6 +156,10 @@ export function Binder({ setId }: { setId: string }) {
       if (show === 'missing' && haveOf(s) >= total) return false;
       return true;
     });
+    // List view: number order by default; missing can still sort by price.
+    if (viewMode === 'list') {
+      return sortSlotsForList(out, show === 'missing' ? sort : 'set');
+    }
     if (show === 'missing' && sort !== 'set') {
       const dir = sort === 'cheap' ? 1 : -1;
       out.sort((a, b) => {
@@ -161,7 +169,7 @@ export function Binder({ setId }: { setId: string }) {
       });
     }
     return out;
-  }, [data, all, rarity, variant, show, sort, view, sc]);
+  }, [data, all, rarity, variant, show, sort, view, viewMode, sc]);
 
   // Page breaks for the full binder (search locations) vs the filtered spread.
   const fullBreaks = useMemo(
@@ -307,14 +315,32 @@ export function Binder({ setId }: { setId: string }) {
           ) : (
           <>
           <div className="toolbar card">
+            <div className="seg" role="group" aria-label="Collection view">
+              <button
+                type="button"
+                className={viewMode === 'binder' ? 'on' : ''}
+                aria-pressed={viewMode === 'binder'}
+                onClick={() => setCollectionViewMode('binder')}
+              >
+                Binder
+              </button>
+              <button
+                type="button"
+                className={viewMode === 'list' ? 'on' : ''}
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setCollectionViewMode('list')}
+              >
+                List
+              </button>
+            </div>
             <div className="seg" role="group" aria-label="Show cards">
-              <button className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>All cards</button>
-              <button className={show === 'have' ? 'on' : ''} onClick={() => setShow('have')}>Cards I have</button>
-              <button className={show === 'missing' ? 'on' : ''} onClick={() => setShow('missing')}>Cards I'm missing</button>
+              <button className={show === 'all' ? 'on' : ''} onClick={() => setShow('all')}>All</button>
+              <button className={show === 'have' ? 'on' : ''} onClick={() => setShow('have')}>Owned</button>
+              <button className={show === 'missing' ? 'on' : ''} onClick={() => setShow('missing')}>Missing</button>
             </div>
             {show === 'missing' && (
               <select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort missing cards">
-                <option value="set">Set order</option>
+                <option value="set">{viewMode === 'list' ? 'Number order' : 'Set order'}</option>
                 <option value="cheap">Cheapest first</option>
                 <option value="expensive">Most expensive first</option>
               </select>
@@ -348,26 +374,31 @@ export function Binder({ setId }: { setId: string }) {
             >
               Card not listed?
             </button>
-            <select className="select" value={order} onChange={(e) => setBinderOrder(e.target.value as BinderOrder)} aria-label="Binder order">
-              <option value="card">Order: card by card</option>
-              <option value="section">Order: by section</option>
-            </select>
-            <div className="seg" role="group" aria-label="Pocket layout">
-              {LAYOUTS.map((l) => (
-                <button key={l} className={layout === l ? 'on' : ''} onClick={() => setLayout(l as Layout)} title={`${l.replace('x', '×')} pockets per page`}>
-                  {l.replace('x', '×')}
-                </button>
-              ))}
-            </div>
+            {viewMode === 'binder' && (
+              <>
+                <select className="select" value={order} onChange={(e) => setBinderOrder(e.target.value as BinderOrder)} aria-label="Binder order">
+                  <option value="card">Order: card by card</option>
+                  <option value="section">Order: by section</option>
+                </select>
+                <div className="seg" role="group" aria-label="Pocket layout">
+                  {LAYOUTS.map((l) => (
+                    <button key={l} className={layout === l ? 'on' : ''} onClick={() => setLayout(l as Layout)} title={`${l.replace('x', '×')} pockets per page`}>
+                      {l.replace('x', '×')}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="row small muted binder-chrome-note" style={{ margin: '0 2px 10px' }}>
             <span>
-              {currentCopyName} · showing {filtered.length} of {all.length} slots ·{' '}
+              {currentCopyName} · {viewMode === 'list' ? 'list' : 'binder'} · showing {filtered.length} of {all.length} slots ·{' '}
               {view === ALL
                 ? 'Tap a copy chip to mark that binder, or tap the card for all copies / extras'
                 : 'Tap a card to mark it owned / missing'}{' '}
               · ⓘ for details
+              {viewMode === 'list' ? ' · sorted by number' : ''}
             </span>
             <label
               className="row small"
@@ -406,71 +437,99 @@ export function Binder({ setId }: { setId: string }) {
 
           {filtered.length ? (
             <div className={highlightMissing ? 'binder-hl-missing' : undefined}>
-              <BinderSpread
-                slots={filtered}
-                layout={layout}
-                breakBefore={breaks}
-                resetKey={`${rarity}|${variant}|${show}|${sort}|${view}|${order}`}
-                focusSlotKey={focusSlotKey}
-                onFocusApplied={() => setFocusSlotKey(null)}
-                highlightSlotKey={highlightSlotKey}
-                cover={
-                  <div className="cover-inner">
-                    {summary.logo && <SetLogo src={summary.logo} name={summary.name} />}
-                    <div className="cover-title">{summary.name}</div>
-                    <div className="cover-sub">{currentCopyName}</div>
-                    <div className="cover-sub">{order === 'section' ? 'Main set → reverse holos → patterns → promos' : 'Card by card, promos at the back'}</div>
-                  </div>
-                }
-                pageAction={(pageSlots) => {
-                  const copyIds = view === ALL ? sc.copies.map((c) => c.id) : [view];
-                  const allOwned = pageSlots.every((s) => copyIds.every((cid) => sc.owned[cid]?.[s.key]));
-                  return (
-                    <button
-                      className={`page-toggle ${allOwned ? 'on' : ''}`}
-                      aria-pressed={allOwned}
-                      title={
-                        allOwned
-                          ? `Clear every card on this page${view === ALL ? ' in all copies' : ''}`
-                          : `Mark every card on this page as owned${view === ALL ? ' in all copies' : ''}`
+              {viewMode === 'list' ? (
+                <CollectionList
+                  slots={filtered}
+                  renderRow={(s) => (
+                    <CollectionListRow
+                      key={s.key}
+                      slot={s}
+                      official={data.official}
+                      extras={sc.extras[s.key] ?? 0}
+                      highlight={highlightSlotKey === s.key}
+                      mode={
+                        view === ALL
+                          ? {
+                              kind: 'all',
+                              have: ownedCountFor(sc, s.key),
+                              total: sc.copies.length,
+                              copies: sc.copies.map((c) => ({ id: c.id, name: c.name, owned: !!sc.owned[c.id]?.[s.key] })),
+                            }
+                          : { kind: 'single', owned: !!sc.owned[view]?.[s.key], condition: sc.owned[view]?.[s.key]?.c }
                       }
-                      onClick={async () => {
-                        const where = view === ALL ? 'every copy' : sc.copies.find((c) => c.id === view)?.name ?? 'this copy';
-                        const ok = await confirmChange(
+                      onClick={onClick}
+                      onInfo={onInfo}
+                      onToggleCopy={view === ALL ? onToggleCopy : undefined}
+                    />
+                  )}
+                />
+              ) : (
+                <BinderSpread
+                  slots={filtered}
+                  layout={layout}
+                  breakBefore={breaks}
+                  resetKey={`${rarity}|${variant}|${show}|${sort}|${view}|${order}`}
+                  focusSlotKey={focusSlotKey}
+                  onFocusApplied={() => setFocusSlotKey(null)}
+                  highlightSlotKey={highlightSlotKey}
+                  cover={
+                    <div className="cover-inner">
+                      {summary.logo && <SetLogo src={summary.logo} name={summary.name} />}
+                      <div className="cover-title">{summary.name}</div>
+                      <div className="cover-sub">{currentCopyName}</div>
+                      <div className="cover-sub">{order === 'section' ? 'Main set → reverse holos → patterns → promos' : 'Card by card, promos at the back'}</div>
+                    </div>
+                  }
+                  pageAction={(pageSlots) => {
+                    const copyIds = view === ALL ? sc.copies.map((c) => c.id) : [view];
+                    const allOwned = pageSlots.every((s) => copyIds.every((cid) => sc.owned[cid]?.[s.key]));
+                    return (
+                      <button
+                        className={`page-toggle ${allOwned ? 'on' : ''}`}
+                        aria-pressed={allOwned}
+                        title={
                           allOwned
-                            ? { title: 'Clear this page?', message: `Remove all ${pageSlots.length} cards on this page from ${where}?`, confirmLabel: 'Clear page', danger: true }
-                            : { title: 'Mark this page?', message: `Add all ${pageSlots.length} cards on this page to ${where}? New cards are marked Near Mint.`, confirmLabel: 'Mark page' },
-                        );
-                        if (ok) {
-                          const metaByKey = Object.fromEntries(pageSlots.map((s) => [s.key, slotMeta(s)]));
-                          setOwnedMany(setId, copyIds, pageSlots.map((s) => s.key), !allOwned, metaByKey);
+                            ? `Clear every card on this page${view === ALL ? ' in all copies' : ''}`
+                            : `Mark every card on this page as owned${view === ALL ? ' in all copies' : ''}`
                         }
-                      }}
-                    >
-                      {allOwned ? '✓ Page complete' : 'Mark page'}
-                    </button>
-                  );
-                }}
-                renderPocket={(s) => (
-                  <Pocket
-                    slot={s}
-                    extras={sc.extras[s.key] ?? 0}
-                    mode={
-                      view === ALL
-                        ? {
-                            kind: 'all',
-                            have: ownedCountFor(sc, s.key),
-                            total: sc.copies.length,
-                            copies: sc.copies.map((c) => ({ id: c.id, name: c.name, owned: !!sc.owned[c.id]?.[s.key] })),
+                        onClick={async () => {
+                          const where = view === ALL ? 'every copy' : sc.copies.find((c) => c.id === view)?.name ?? 'this copy';
+                          const ok = await confirmChange(
+                            allOwned
+                              ? { title: 'Clear this page?', message: `Remove all ${pageSlots.length} cards on this page from ${where}?`, confirmLabel: 'Clear page', danger: true }
+                              : { title: 'Mark this page?', message: `Add all ${pageSlots.length} cards on this page to ${where}? New cards are marked Near Mint.`, confirmLabel: 'Mark page' },
+                          );
+                          if (ok) {
+                            const metaByKey = Object.fromEntries(pageSlots.map((s) => [s.key, slotMeta(s)]));
+                            setOwnedMany(setId, copyIds, pageSlots.map((s) => s.key), !allOwned, metaByKey);
                           }
-                        : { kind: 'single', owned: !!sc.owned[view]?.[s.key], condition: sc.owned[view]?.[s.key]?.c }
-                    }
-                    onClick={onClick}
-                    onInfo={onInfo}
-                    onToggleCopy={view === ALL ? onToggleCopy : undefined}
-                  />
-                )}
-              />
+                        }}
+                      >
+                        {allOwned ? '✓ Page complete' : 'Mark page'}
+                      </button>
+                    );
+                  }}
+                  renderPocket={(s) => (
+                    <Pocket
+                      slot={s}
+                      extras={sc.extras[s.key] ?? 0}
+                      mode={
+                        view === ALL
+                          ? {
+                              kind: 'all',
+                              have: ownedCountFor(sc, s.key),
+                              total: sc.copies.length,
+                              copies: sc.copies.map((c) => ({ id: c.id, name: c.name, owned: !!sc.owned[c.id]?.[s.key] })),
+                            }
+                          : { kind: 'single', owned: !!sc.owned[view]?.[s.key], condition: sc.owned[view]?.[s.key]?.c }
+                      }
+                      onClick={onClick}
+                      onInfo={onInfo}
+                      onToggleCopy={view === ALL ? onToggleCopy : undefined}
+                    />
+                  )}
+                />
+              )}
             </div>
           ) : (
             <div className="binder-wrap">

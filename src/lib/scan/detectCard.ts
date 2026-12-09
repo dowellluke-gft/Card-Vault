@@ -167,8 +167,18 @@ export function assessQuad(corners: Point[], width: number, height: number, blob
   const norm = orderQuad(corners.map((p) => ({ x: clamp01(p.x / (width - 1)), y: clamp01(p.y / (height - 1)) })));
   const area = quadArea(norm);
   const ok = ratio >= 0.7 && ratio <= 1.4 && sideOk && angleScore >= 0.45 && area >= 0.18 && area <= 0.92;
-  // Warp only when clearly skewed beyond a gentle threshold and angles look rectangular.
-  const warpWorthy = ok && skew >= 0.08 && angleScore >= 0.6 && aspectScore >= 0.55 && (blobArea >= 0.25 || area >= 0.25);
+  // Warp only for a clear perspective trapezoid that is still ~63:88 and not the full frame.
+  // Near-full quads and gentle rectangles must never stretch a flat phone photo.
+  const aspectTight = ratio >= 0.82 && ratio <= 1.22;
+  const notFullFrame = area >= 0.18 && area <= 0.82;
+  const warpWorthy =
+    ok &&
+    aspectTight &&
+    notFullFrame &&
+    skew >= 0.12 &&
+    angleScore >= 0.65 &&
+    aspectScore >= 0.62 &&
+    (blobArea >= 0.22 || area >= 0.22);
   return { ok, area, aspectScore, angleScore, skew, warpWorthy };
 }
 

@@ -3,8 +3,9 @@
  * Leaves updateCheck.ts (fetch index.html?v=… with cache:'no-store') working. */
 
 // Bump these when the install shell or caching policy changes so activate drops old caches.
-const SHELL = 'card-vault-shell-v4';
-const ASSETS = 'card-vault-assets-v4';
+// v5: force clients off pre-scanner-fix shells that could still stretch flat photos.
+const SHELL = 'card-vault-shell-v5';
+const ASSETS = 'card-vault-assets-v5';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -18,8 +19,18 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) => Promise.all(keys.filter((k) => !keep.has(k)).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(() =>
+        self.clients.matchAll({ type: 'window' }).then((clients) => {
+          for (const client of clients) client.postMessage({ type: 'CV_SW_ACTIVATED', shell: SHELL });
+        }),
+      ),
   );
+});
+
+// App can ask the waiting worker to activate immediately (update prompt).
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CV_SKIP_WAITING') self.skipWaiting();
 });
 
 function sameScope(url) {

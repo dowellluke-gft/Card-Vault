@@ -2,7 +2,8 @@
 // The photo is passed to a local worker. Language files may download once; the photo does not.
 
 import type { BandPass, PreparedBands } from './preprocess';
-import { parseCardOcr, type ParsedCardText } from './parseOcr';
+import { prepareBandsFromCard } from './preprocess';
+import { mergeParsedReads, parseCardOcr, parseStrength, type ParsedCardText } from './parseOcr';
 import { snapToCatalogName } from './nameDictionary';
 
 export interface OcrRead {
@@ -141,6 +142,38 @@ export async function readPreparedBands(bands: PreparedBands): Promise<{ read: O
   const numberText = [left, wide, right].filter(Boolean).join('\n');
   const read = { numberText, nameText };
   return { read, parsed: parseCardOcr(read) };
+}
+
+/**
+ * OCR both the processed crop and a letterboxed original, then merge.
+ * Flat / mis-cropped frames often still have a readable number on the raw photo.
+ */
+export async function readProcessedAndOriginal(
+  processed: HTMLCanvasElement,
+  original: HTMLCanvasElement,
+): Promise<{ read: OcrRead; parsed: ParsedCardText; from: 'processed' | 'original' | 'merged' }> {
+  progressListener?.('Reading the processed crop…');
+  const proc = await readPreparedBands(prepareBandsFromCard(processed));
+  progressListener?.('Reading the original photo…');
+  const orig = await readPreparedBands(prepareBandsFromCard(original));
+  if (parseStrength(proc.parsed) === 0 && parseStrength(orig.parsed) === 0) {
+    return { ...proc, from: 'processed' };
+  }
+  if (parseStrength(orig.parsed) > parseStrength(proc.parsed) + 2) {
+    return { ...orig, from: 'original' };
+  }
+  if (parseStrength(proc.parsed) > parseStrength(orig.parsed) + 2) {
+    return { ...proc, from: 'processed' };
+  }
+  const parsed = mergeParsedReads(proc.parsed, orig.parsed);
+  return {
+    read: {
+      numberText: [proc.read.numberText, orig.read.numberText].filter(Boolean).join('\n'),
+      nameText: [proc.read.nameText, orig.read.nameText].filter(Boolean).join('\n'),
+    },
+    parsed,
+    from: 'merged',
+  };
 }
 
 /** Legacy single-crop reader used by older tests. */

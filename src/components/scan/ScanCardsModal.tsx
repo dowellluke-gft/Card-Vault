@@ -3,7 +3,7 @@ import { useCatalog } from '../../lib/useCatalog';
 import { flattenCardPhoto, prepareRawFrame } from '../../lib/scan/flatten';
 import { fullFrameQuad, type Quad } from '../../lib/scan/geometry';
 import { downscaleJpeg } from '../../lib/scan/imageFile';
-import { onReaderProgress, readPreparedBands, releaseReader } from '../../lib/scan/ocr';
+import { onReaderProgress, readProcessedAndOriginal, readPreparedBands, releaseReader } from '../../lib/scan/ocr';
 import { closeScanCards, useScanOpen } from '../../lib/scan/open';
 import { parseCardOcr, type ParsedCardText } from '../../lib/scan/parseOcr';
 import { prepareBandsFromCard } from '../../lib/scan/preprocess';
@@ -87,9 +87,15 @@ export function ScanCardsModal() {
         quad: useOriginal ? undefined : override?.quad,
       });
 
-      setStatus('Reading the flattened card…');
-      const bands = prepareBandsFromCard(result.canvas);
-      const { parsed } = await readPreparedBands(bands);
+      setStatus('Reading the card (crop + original)…');
+      // Always try the processed crop and a letterboxed original so a bad crop cannot dead-end ID.
+      const originalFlat = useOriginal
+        ? result
+        : await flattenCardPhoto(item.raw, { useOriginal: true });
+      const { parsed } =
+        useOriginal
+          ? await readPreparedBands(prepareBandsFromCard(result.canvas)).then((r) => ({ parsed: r.parsed }))
+          : await readProcessedAndOriginal(result.canvas, originalFlat.canvas);
       const stored = await downscaleJpeg(result.flat, 1024, 0.82);
       const previewUrl = URL.createObjectURL(stored);
       setItems((curr) =>

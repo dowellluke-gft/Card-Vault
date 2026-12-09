@@ -296,7 +296,7 @@ export function ScanConfirm({
         </figure>
         <figure>
           <img src={previewUrl} alt="Cropped card photo" />
-          <figcaption>Crop used</figcaption>
+          <figcaption>{useOriginal ? 'Original (no crop)' : 'Processed crop'}</figcaption>
         </figure>
         <figure>
           {selected && artwork ? (
@@ -341,7 +341,7 @@ export function ScanConfirm({
       <div className="scan-crop-tools">
         <label className="check-row" style={{ marginBottom: 0 }}>
           <input type="checkbox" checked={useOriginal} onChange={(e) => onUseOriginal(e.target.checked)} />
-          <span>Use original (skip auto-crop)</span>
+          <span>Use original photo</span>
         </label>
         <button type="button" className="btn small" onClick={() => setAdjustOpen((v) => !v)}>
           {adjustOpen ? 'Hide corners' : 'Adjust corners'}

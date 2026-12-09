@@ -13,21 +13,36 @@ export interface DetectResult {
   quad: Quad;
   /** 0–1 how sure we are this is a card on a contrasting background. */
   confidence: number;
-  method: 'mask' | 'full';
+  method: 'mask' | 'full' | 'aabb';
+  /** True when a perspective warp is justified (clear skew + strong card geometry). */
+  warpWorthy: boolean;
+  /** True when the photo is already a near-card crop — skip cropping. */
+  skipCrop: boolean;
 }
 
 /** Prefer a slightly loose crop over clipping the name/HP band or border. */
-const OUTSET = 0.045;
-const AABB_PAD = 0.055;
+const OUTSET = 0.04;
+const AABB_PAD = 0.06;
 
 /**
  * Brightness segmentation against a dark (or light) border, then four extreme points
  * of the largest blob. Falls back to a padded AABB when the quad looks wrong, then
  * the full frame when the photo is already a tight crop.
+ *
+ * Conservative by default: fingers / glare spikes must not invent warped corners.
  */
 export function detectCardQuad(gray: GrayImage): DetectResult {
   const { width: w, height: h, data } = gray;
-  if (w < 16 || h < 16) return { quad: fullFrameQuad(), confidence: 0, method: 'full' };
+  if (w < 16 || h < 16) {
+    return { quad: fullFrameQuad(), confidence: 0, method: 'full', warpWorthy: false, skipCrop: true };
+  }
+
+  const frameAspect = w / h;
+  const frameAspectRatio = frameAspect / CARD_ASPECT;
+  // Photo already looks like a card and fills the frame — leave it alone.
+  if (frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18) {
+    // Still try mask; if fill is huge, skip crop entirely.
+  }
 
   const border = sampleBorder(data, w, h);
   const darkBg = border.mean < 110;
@@ -43,40 +58,92 @@ export function detectCardQuad(gray: GrayImage): DetectResult {
     }
   }
   const fill = on / (w * h);
-  // A card that already fills the frame, or a failed mask, should not invent corners.
-  if (fill < 0.08 || fill > 0.92) return { quad: fullFrameQuad(), confidence: fill > 0.85 ? 0.4 : 0.1, method: 'full' };
+
+  // Card already fills most of the frame (or mask failed) — do not invent corners.
+  if (fill < 0.08 || fill > 0.88) {
+    const skipCrop = fill > 0.72 || (frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18 && fill > 0.55);
+    return {
+      quad: fullFrameQuad(),
+      confidence: fill > 0.85 ? 0.35 : 0.1,
+      method: 'full',
+      warpWorthy: false,
+      skipCrop,
+    };
+  }
 
   const blob = largestBlob(mask, w, h);
   if (!blob || blob.count / (w * h) < 0.08) {
-    return { quad: fullFrameQuad(), confidence: 0.15, method: 'full' };
+    return { quad: fullFrameQuad(), confidence: 0.15, method: 'full', warpWorthy: false, skipCrop: true };
   }
 
+  const blobArea = blob.count / (w * h);
   const extreme = extremeCorners(mask, w, h, blob);
+  // Reject extremes that sit on the image border — often a finger or background corner.
+  if (touchesFrameEdge(extreme, w, h) && blobArea < 0.55) {
+    // Fall through to AABB / full rather than trusting a finger corner.
+  }
+
   const expanded = expandCorners(extreme, OUTSET, w, h);
   const extremeQuad = orderQuad(expanded.map((p) => ({ x: clamp01(p.x / (w - 1)), y: clamp01(p.y / (h - 1)) })));
-  const extremeOk = isPlausibleCardQuad(extreme, w, h) && isPlausibleNormArea(quadArea(extremeQuad));
+  const quality = assessQuad(expanded, w, h, blobArea);
 
-  if (extremeOk) {
-    const area = quadArea(extremeQuad);
-    const conf = Math.max(0.25, Math.min(0.95, 0.4 + (1 - Math.abs(area - 0.5)) * 0.35 + (1 - Math.abs(fill - 0.45)) * 0.2));
-    return { quad: extremeQuad, confidence: conf, method: 'mask' };
+  if (quality.ok && quality.area >= 0.25 && !touchesFrameEdge(expanded, w, h)) {
+    const conf = Math.max(
+      0.25,
+      Math.min(0.95, 0.35 + quality.aspectScore * 0.25 + quality.angleScore * 0.25 + (1 - Math.abs(fill - 0.45)) * 0.15),
+    );
+    return {
+      quad: extremeQuad,
+      confidence: conf,
+      method: 'mask',
+      warpWorthy: quality.warpWorthy && conf >= 0.55,
+      skipCrop: false,
+    };
   }
 
-  // Extreme corners clipped a glare spike or cut into the card — use a looser AABB with margin.
+  // Extreme corners clipped a glare spike / finger — use a looser AABB with margin.
   const aabb = aabbCorners(blob, AABB_PAD, w, h);
   const aabbQuadNorm = orderQuad(aabb.map((p) => ({ x: clamp01(p.x / (w - 1)), y: clamp01(p.y / (h - 1)) })));
-  if (isPlausibleNormArea(quadArea(aabbQuadNorm))) {
-    const area = quadArea(aabbQuadNorm);
-    const conf = Math.max(0.2, Math.min(0.8, 0.3 + (1 - Math.abs(area - 0.5)) * 0.3));
-    return { quad: aabbQuadNorm, confidence: conf, method: 'mask' };
+  const aabbArea = quadArea(aabbQuadNorm);
+  if (aabbArea >= 0.2 && aabbArea <= 0.95) {
+    const aabbQuality = assessQuad(aabb, w, h, blobArea);
+    // Near-full AABB on a near-card frame → skip crop.
+    if (aabbArea >= 0.82 && frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18) {
+      return {
+        quad: fullFrameQuad(),
+        confidence: 0.3,
+        method: 'full',
+        warpWorthy: false,
+        skipCrop: true,
+      };
+    }
+    return {
+      quad: aabbQuadNorm,
+      confidence: Math.max(0.2, Math.min(0.75, 0.28 + aabbQuality.aspectScore * 0.25)),
+      method: 'aabb',
+      warpWorthy: false,
+      skipCrop: false,
+    };
   }
 
-  return { quad: fullFrameQuad(), confidence: 0.12, method: 'full' };
+  const skipCrop = frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18;
+  return { quad: fullFrameQuad(), confidence: 0.12, method: 'full', warpWorthy: false, skipCrop };
 }
 
-/** True when a pixel-space quad looks like a Pokémon card (loose on purpose). */
-export function isPlausibleCardQuad(corners: Point[], width: number, height: number): boolean {
-  if (corners.length !== 4 || width < 1 || height < 1) return false;
+export interface QuadAssessment {
+  ok: boolean;
+  area: number;
+  aspectScore: number;
+  angleScore: number;
+  skew: number;
+  warpWorthy: boolean;
+}
+
+/** Score how card-like a pixel-space quad is. Used by detect + flatten. */
+export function assessQuad(corners: Point[], width: number, height: number, blobArea = 0): QuadAssessment {
+  if (corners.length !== 4 || width < 1 || height < 1) {
+    return { ok: false, area: 0, aspectScore: 0, angleScore: 0, skew: 1, warpWorthy: false };
+  }
   const [tl, tr, br, bl] = orderQuad(corners);
   const topW = dist(tl, tr);
   const botW = dist(bl, br);
@@ -84,19 +151,47 @@ export function isPlausibleCardQuad(corners: Point[], width: number, height: num
   const rightH = dist(tr, br);
   const avgW = (topW + botW) / 2;
   const avgH = (leftH + rightH) / 2;
-  if (avgW < 8 || avgH < 8) return false;
+  if (avgW < 8 || avgH < 8) {
+    return { ok: false, area: 0, aspectScore: 0, angleScore: 0, skew: 1, warpWorthy: false };
+  }
   const aspect = avgW / avgH;
   const ratio = aspect / CARD_ASPECT;
-  // Prefer slightly wrong aspect over rejecting a usable crop; only bail on extremes.
-  if (ratio < 0.55 || ratio > 1.55) return false;
-  // Reject wildly skewed quads (one side collapsed).
-  if (Math.min(topW, botW) / Math.max(topW, botW) < 0.45) return false;
-  if (Math.min(leftH, rightH) / Math.max(leftH, rightH) < 0.45) return false;
-  return true;
+  const aspectScore = Math.max(0, 1 - Math.abs(Math.log(ratio)) / Math.log(1.45));
+  const sideOk =
+    Math.min(topW, botW) / Math.max(topW, botW) >= 0.55 &&
+    Math.min(leftH, rightH) / Math.max(leftH, rightH) >= 0.55;
+  const angles = [angleAt(tl, bl, tr), angleAt(tr, tl, br), angleAt(br, tr, bl), angleAt(bl, br, tl)];
+  const angleDev = angles.reduce((s, a) => s + Math.abs(a - Math.PI / 2), 0) / angles.length;
+  const angleScore = Math.max(0, 1 - angleDev / (Math.PI / 3));
+  const skew = Math.max(Math.abs(topW - botW) / Math.max(topW, botW), Math.abs(leftH - rightH) / Math.max(leftH, rightH));
+  const norm = orderQuad(corners.map((p) => ({ x: clamp01(p.x / (width - 1)), y: clamp01(p.y / (height - 1)) })));
+  const area = quadArea(norm);
+  const ok = ratio >= 0.7 && ratio <= 1.4 && sideOk && angleScore >= 0.45 && area >= 0.18 && area <= 0.92;
+  // Warp only when clearly skewed beyond a gentle threshold and angles look rectangular.
+  const warpWorthy = ok && skew >= 0.08 && angleScore >= 0.6 && aspectScore >= 0.55 && (blobArea >= 0.25 || area >= 0.25);
+  return { ok, area, aspectScore, angleScore, skew, warpWorthy };
 }
 
-function isPlausibleNormArea(area: number) {
-  return area >= 0.1 && area <= 0.9;
+/** True when a pixel-space quad looks like a Pokémon card (loose on purpose). */
+export function isPlausibleCardQuad(corners: Point[], width: number, height: number): boolean {
+  return assessQuad(corners, width, height).ok;
+}
+
+function touchesFrameEdge(corners: Point[], w: number, h: number) {
+  const margin = Math.max(2, Math.round(Math.min(w, h) * 0.012));
+  return corners.some((p) => p.x <= margin || p.y <= margin || p.x >= w - 1 - margin || p.y >= h - 1 - margin);
+}
+
+function angleAt(vertex: Point, a: Point, b: Point) {
+  const v1x = a.x - vertex.x;
+  const v1y = a.y - vertex.y;
+  const v2x = b.x - vertex.x;
+  const v2y = b.y - vertex.y;
+  const dot = v1x * v2x + v1y * v2y;
+  const n1 = Math.hypot(v1x, v1y) || 1;
+  const n2 = Math.hypot(v2x, v2y) || 1;
+  const cos = Math.max(-1, Math.min(1, dot / (n1 * n2)));
+  return Math.acos(cos);
 }
 
 function sampleBorder(data: Uint8Array | Uint8ClampedArray, w: number, h: number) {
@@ -229,7 +324,6 @@ function dist(a: Point, b: Point) {
 }
 
 function quadArea(quad: Quad) {
-  // Shoelace on unit square coords.
   let a = 0;
   for (let i = 0; i < 4; i++) {
     const p = quad[i];

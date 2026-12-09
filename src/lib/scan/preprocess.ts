@@ -10,7 +10,14 @@ import {
   type NormRect,
 } from './crops';
 
-export type PassKind = 'contrast' | 'stretch' | 'threshold' | 'invert';
+export type PassKind =
+  | 'contrast'
+  | 'stretch'
+  | 'threshold'
+  | 'invert'
+  | 'adaptive'
+  | 'holo'
+  | 'gray';
 
 export interface BandPass {
   kind: PassKind;
@@ -32,10 +39,10 @@ export function prepareBandsFromCard(card: HTMLCanvasElement): PreparedBands {
   const w = card.width;
   const h = card.height;
   return {
-    numberLeft: bandPasses(card, w, h, NUMBER_CROP, 3),
-    numberWide: bandPasses(card, w, h, NUMBER_CROP_WIDE, 2.5),
-    numberRight: bandPasses(card, w, h, NUMBER_CROP_RIGHT, 3),
-    name: bandPasses(card, w, h, NAME_CROP, 2.5),
+    numberLeft: bandPasses(card, w, h, NUMBER_CROP, 3, 'number'),
+    numberWide: bandPasses(card, w, h, NUMBER_CROP_WIDE, 2.5, 'number'),
+    numberRight: bandPasses(card, w, h, NUMBER_CROP_RIGHT, 3, 'number'),
+    name: bandPasses(card, w, h, NAME_CROP, 3, 'name'),
     art: renderCrop(card, w, h, ART_CROP, 1, 'contrast', 1.2),
     width: w,
     height: h,
@@ -65,8 +72,18 @@ export async function prepareCardCrops(blob: Blob) {
   }
 }
 
-function bandPasses(source: HTMLCanvasElement, sw: number, sh: number, rect: NormRect, scale: number): BandPass[] {
-  const kinds: PassKind[] = ['contrast', 'stretch', 'threshold', 'invert'];
+function bandPasses(
+  source: HTMLCanvasElement,
+  sw: number,
+  sh: number,
+  rect: NormRect,
+  scale: number,
+  band: 'number' | 'name',
+): BandPass[] {
+  const kinds: PassKind[] =
+    band === 'name'
+      ? ['gray', 'contrast', 'stretch', 'adaptive', 'invert', 'holo', 'threshold']
+      : ['contrast', 'stretch', 'threshold', 'invert', 'holo'];
   return kinds.map((kind) => ({
     kind,
     canvas: renderCrop(source, sw, sh, rect, scale, kind, kind === 'contrast' ? 1.7 : 1.4),
@@ -96,21 +113,57 @@ function renderCrop(
   let min = 255;
   let max = 0;
   for (let i = 0, j = 0; i < data.length; i += 4, j++) {
-    const y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    let y: number;
+    if (kind === 'holo') {
+      // Holo glare is bright and saturated; keep the darkest channel so foil flash drops out.
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const channelMin = Math.min(r, g, b);
+      const maxc = Math.max(r, g, b);
+      const sat = maxc === 0 ? 0 : (maxc - channelMin) / maxc;
+      y = sat > 0.35 ? channelMin * 0.55 + (0.299 * r + 0.587 * g + 0.114 * b) * 0.45 : channelMin;
+    } else {
+      y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    }
     gray[j] = y;
     if (y < min) min = y;
     if (y > max) max = y;
   }
   const mid = (min + max) / 2;
+  const w = canvas.width;
+  const h = canvas.height;
   for (let i = 0, j = 0; i < data.length; i += 4, j++) {
     let v = gray[j];
     if (kind === 'stretch') {
       v = max <= min ? v : ((v - min) / (max - min)) * 255;
     } else if (kind === 'threshold') {
-      // Local-ish: compare to neighborhood mean approximated by global mid + contrast.
       v = v > mid ? 255 : 0;
+    } else if (kind === 'adaptive') {
+      // Cheap local mean via a small box around the pixel.
+      const x = j % w;
+      const y = (j / w) | 0;
+      const r = 4;
+      let sum = 0;
+      let n = 0;
+      for (let dy = -r; dy <= r; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          sum += gray[yy * w + xx];
+          n++;
+        }
+      }
+      const local = n ? sum / n : mid;
+      v = gray[j] > local - 8 ? 255 : 0;
     } else if (kind === 'invert') {
       v = 255 - Math.max(0, Math.min(255, (v - 128) * contrast + 140));
+    } else if (kind === 'gray') {
+      v = Math.max(0, Math.min(255, v));
+    } else if (kind === 'holo') {
+      v = Math.max(0, Math.min(255, (v - 128) * 1.55 + 128));
     } else {
       v = Math.max(0, Math.min(255, (v - 128) * contrast + 140));
     }

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { PENDING_ART, publicUrl, resolveCardImage } from '../../data/images';
 import type { Catalog } from '../../data/types';
 import type { Slot } from '../../data/types';
 import { celebrateOwned } from '../../lib/celebration';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
+import { celebrationBindingFromIndex, celebrationIndexFromLocalId } from '../../lib/scan/celebrationIndex';
 import { loadCardVariants, lookupRanked } from '../../lib/scan/lookup';
 import {
   canAutoAdd,
@@ -71,6 +73,7 @@ export function ScanConfirm({
   const [matches, setMatches] = useState<RankedMatch[]>([]);
   const [confidence, setConfidence] = useState<MatchConfidence>('low');
   const [needsPicker, setNeedsPicker] = useState(true);
+  const [confidentMatch, setConfidentMatch] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -130,10 +133,11 @@ export function ScanConfirm({
         setMatches(ranked.matches);
         setConfidence(ranked.confidence);
         setNeedsPicker(ranked.needsPicker);
+        setConfidentMatch(ranked.confidentMatch);
         setSelectedKey((current) => {
           if (current && ranked.matches.some((m) => matchKey(m) === current)) return current;
           // Never silently lock a printing when fields disagree — leave unselected for the picker.
-          if (ranked.needsPicker) return null;
+          if (ranked.needsPicker || !ranked.confidentMatch) return null;
           return ranked.matches[0] ? matchKey(ranked.matches[0]) : null;
         });
       })
@@ -149,8 +153,17 @@ export function ScanConfirm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedKey, catalog, artCanvas]);
 
-  const selected = matches.find((m) => matchKey(m) === selectedKey) ?? (needsPicker ? null : matches[0] ?? null);
-  const chips: VerifyChips | null = selected ? verifyChipsOf(selected) : null;
+  const selected =
+    matches.find((m) => matchKey(m) === selectedKey) ??
+    (needsPicker || !confidentMatch ? null : matches[0] ?? null);
+  const collectionIndex = initial.collectionIndex ?? null;
+  const collectionHit = !!(
+    selected &&
+    collectionIndex != null &&
+    (celebrationIndexFromLocalId(selected.card.localId) === collectionIndex ||
+      selected.card.cardId === celebrationBindingFromIndex(collectionIndex)?.cardId)
+  );
+  const chips: VerifyChips | null = selected ? verifyChipsOf(selected, collectionHit) : null;
 
   useEffect(() => {
     if (!selected || !catalog) {
@@ -255,42 +268,54 @@ export function ScanConfirm({
   return (
     <div className="scan-confirm">
       <p className={`scan-confidence pill ${confidence === 'high' ? 'good' : confidence === 'medium' ? 'accent' : 'bad'}`}>
-        {confidence === 'high' && !showPicker
-          ? 'This looks right. Confirm the printing before it is added.'
-          : showPicker
-            ? 'Which printing is this? Nothing is added until you choose.'
-            : confidence === 'medium'
-              ? 'Check the set and the printing. Nothing is added until you confirm.'
-              : 'Low confidence — type the name or pick a printing below. Nothing is added automatically.'}
+        {!confidentMatch
+          ? 'No confident match — type the name to search, or pick a closest candidate below. Nothing is added automatically.'
+          : confidence === 'high' && !showPicker
+            ? 'This looks right. Confirm the printing before it is added.'
+            : showPicker
+              ? 'Which printing is this? Nothing is added until you choose.'
+              : confidence === 'medium'
+                ? 'Check the set and the printing. Nothing is added until you confirm.'
+                : 'Low confidence — type the name or pick a printing below. Nothing is added automatically.'}
       </p>
 
-      {chips && (
+      {(chips || collectionIndex != null) && (
         <div className="scan-verify-chips" aria-label="What was verified">
-          <VerifyChip label="Name" ok={chips.name} />
-          <VerifyChip label="Number" ok={chips.number} />
-          <VerifyChip label="Set" ok={chips.set} />
-          <VerifyChip label="Set symbol" ok={chips.symbol} />
+          <VerifyChip label="Name" ok={!!chips?.name} />
+          <VerifyChip label="Card number" ok={!!chips?.number} />
+          {collectionIndex != null && <VerifyChip label="Collection index" ok={collectionHit} />}
+          <VerifyChip label="Set" ok={!!chips?.set} />
+          <VerifyChip label="Set symbol" ok={!!chips?.symbol} />
         </div>
       )}
 
-      <div className="scan-compare">
+      <div className="scan-compare scan-compare-3">
         <figure>
-          <img src={previewUrl} alt="Your flattened card photo" />
-          <figcaption>Your photo</figcaption>
+          <img src={rawUrl || previewUrl} alt="Original photo" />
+          <figcaption>Original</figcaption>
         </figure>
         <figure>
-          {artwork ? <img src={artwork} alt={`${selected?.card.name ?? 'Card'} artwork`} /> : <div className="scan-ph">Pick a printing</div>}
-          <figcaption>{selected?.printing?.variantLabel ?? 'Selected match'}</figcaption>
+          <img src={previewUrl} alt="Cropped card photo" />
+          <figcaption>Crop used</figcaption>
+        </figure>
+        <figure>
+          {selected && artwork ? (
+            <CandidateImg cardId={selected.card.cardId} image={artwork} alt={`${selected.card.name} artwork`} />
+          ) : (
+            <div className="scan-ph">{confidentMatch ? 'Pick a printing' : 'No confident match'}</div>
+          )}
+          <figcaption>{selected?.printing?.variantLabel ?? (confidentMatch ? 'Selected match' : 'No confident match')}</figcaption>
         </figure>
       </div>
 
       {matches.length > 0 && (
         <div className="scan-printing-block">
-          <p className="scan-printing-title">Which printing is this?</p>
+          <p className="scan-printing-title">{confidentMatch ? 'Which printing is this?' : 'Closest matches'}</p>
           <div className="scan-visual-picks" role="listbox" aria-label="Printing candidates">
             {matches.slice(0, 5).map((match) => {
               const key = matchKey(match);
               const label = match.printing?.variantLabel ?? 'Card';
+              const src = match.printing?.image || match.card.image;
               return (
                 <button
                   key={key}
@@ -301,11 +326,7 @@ export function ScanConfirm({
                   onClick={() => pickPrinting(match)}
                   title={`${match.card.name} · ${match.card.setName} · ${label}`}
                 >
-                  {(match.printing?.image || match.card.image) ? (
-                    <img src={match.printing?.image || match.card.image} alt="" />
-                  ) : (
-                    <span className="scan-ph sm" />
-                  )}
+                  <CandidateImg cardId={match.card.cardId} image={src} alt="" />
                   <span className="scan-visual-label">
                     #{match.card.localId}
                     {label ? ` · ${shortVariant(label)}` : ''}
@@ -370,6 +391,7 @@ export function ScanConfirm({
         )}
         {matches.map((match) => {
           const key = matchKey(match);
+          const src = match.printing?.image || match.card.image;
           return (
             <button
               key={key}
@@ -379,11 +401,7 @@ export function ScanConfirm({
               className={`scan-match${key === selectedKey ? ' on' : ''}`}
               onClick={() => pickPrinting(match)}
             >
-              {(match.printing?.image || match.card.image) ? (
-                <img src={match.printing?.image || match.card.image} alt="" />
-              ) : (
-                <span className="scan-ph sm" />
-              )}
+              <CandidateImg cardId={match.card.cardId} image={src} alt="" />
               <span>
                 <b>
                   #{match.card.localId} {match.card.name}
@@ -393,7 +411,7 @@ export function ScanConfirm({
                   {match.card.setName}
                   {match.symbolScore != null && match.symbolScore >= 0.45 ? ` · symbol ${Math.round(match.symbolScore * 100)}%` : ''}
                   {match.artScore != null && match.artScore >= 0.45 ? ` · art ${Math.round(match.artScore * 100)}%` : ''}
-                  {match.nameScore < 0.45 ? ' · name was hard to read' : ''}
+                  {match.nameScore < 0.45 ? ' · closest by other signals' : ''}
                 </span>
               </span>
             </button>
@@ -479,6 +497,25 @@ function VerifyChip({ label, ok }: { label: string; ok: boolean }) {
     <span className={`scan-chip ${ok ? 'ok' : 'no'}`} title={ok ? `${label} matched` : `${label} not verified`}>
       <span aria-hidden="true">{ok ? '✓' : '✗'}</span> {label}
     </span>
+  );
+}
+
+/** Catalog thumb with pending-art fallback when the CDN URL is missing or fails. */
+function CandidateImg({ cardId, image, alt }: { cardId: string; image?: string; alt: string }) {
+  const resolved = resolveCardImage({ cardId, image });
+  const pending = publicUrl(PENDING_ART);
+  return (
+    <img
+      src={resolved}
+      alt={alt}
+      loading="lazy"
+      onError={(e) => {
+        const el = e.currentTarget;
+        if (el.dataset.fallback === '1') return;
+        el.dataset.fallback = '1';
+        el.src = pending;
+      }}
+    />
   );
 }
 

@@ -1,7 +1,12 @@
 // Turn raw OCR text from a card photo into a collector number, set size, name,
 // set code, and regulation mark. Layout cue: name top-left; number / set meta bottom-left.
 
-import { isPlausibleSetCode, isPromoSetCode, SET_CODE_TO_ID } from './setCodes';
+import {
+  celebrationBindingFromIndex,
+  isCelebrationCollectionFraction,
+} from './celebrationIndex';
+import { snapToCatalogName } from './nameDictionary';
+import { isKnownSetCode, isPromoSetCode, SET_CODE_TO_ID } from './setCodes';
 
 export interface ParsedCardText {
   /** Numeric collector number, leading zeros removed. Null when none found. */
@@ -17,6 +22,15 @@ export interface ParsedCardText {
   regulationMark: string;
   /** True when the read looks like a promo (SVP 044 / SWSH123) with no /total. */
   isPromo: boolean;
+  /**
+   * 30th Celebration Pikachu collection stamp (NN/30). Never used as card number/total.
+   * Maps onto binder entry 30th-(022+NN) via celebrationIndex helpers.
+   */
+  collectionIndex: number | null;
+  /** True when the name was snapped from garbage OCR via the catalog dictionary. */
+  nameSnapped?: boolean;
+  /** True when number/total came from a real NNN/TTT fraction, not a soft lone digit. */
+  hasHardFraction?: boolean;
   rawNumber: string;
   rawName: string;
 }
@@ -99,26 +113,79 @@ export function parseCardOcr(input: { numberText?: string; nameText?: string; fu
   const fullText = input.fullText ?? '';
   const band = numberText || fullText;
 
+  const collectionIndex =
+    findCelebrationIndex(numberText) ?? findCelebrationIndex(fullText) ?? null;
   const fraction = findFraction(numberText) ?? findFraction(fullText);
   const promo = fraction ? null : findPromoNumber(numberText) ?? findPromoNumber(fullText);
-  const lone = fraction || promo ? null : findLoneNumber(numberText) ?? findLoneNumber(fullText);
+  // Lone digits are too easy to invent from logos/stamps (e.g. a lone "30") — never
+  // promote them to a hard collector number (see softLoneNumber for diagnostics).
   const meta = findSetMeta(band) ?? findSetMeta(fullText);
-  const name = parseName(nameText) ?? parseName(stripKnownNumbers(fullText));
+  const rawParsedName = parseName(nameText) ?? parseName(stripKnownNumbers(fullText));
+  const snapped = resolveCatalogName(nameText, rawParsedName);
 
-  const setCode = meta.setCode || promo?.setCode || '';
+  let setCode = meta.setCode || promo?.setCode || '';
+  // Collection stamp implies the 30th Celebration binder even without a readable set code.
+  if (!setCode && collectionIndex != null) setCode = '30C';
   const isPromo = !!(promo || (setCode && isPromoSetCode(setCode) && !fraction));
 
+  // Never promote NN/30 into number/total. Lookup uses collectionIndex → binder mapping.
+  const number = fraction?.number ?? promo?.number ?? null;
+  const total = fraction?.total ?? null;
+  const prefix = fraction?.prefix ?? (promo ? '' : '');
+  let name = snapped.name;
+  const binding = collectionIndex != null ? celebrationBindingFromIndex(collectionIndex) : null;
+  // Celebration stamp identifies the Pikachu collection entry — prefer that name when OCR is junk.
+  if (binding) {
+    const looksLikePika = !!name && /pika/i.test(name);
+    if (!name || (!snapped.snapped && !looksLikePika)) name = binding.name;
+  }
+
   return {
-    number: fraction?.number ?? promo?.number ?? lone?.number ?? null,
-    prefix: fraction?.prefix ?? (promo ? '' : lone?.prefix ?? ''),
-    total: fraction?.total ?? null,
+    number,
+    prefix,
+    total,
     name,
     setCode,
     regulationMark: meta.regulationMark,
     isPromo,
+    collectionIndex,
+    nameSnapped: snapped.snapped,
+    hasHardFraction: !!fraction,
     rawNumber: band.trim(),
     rawName: nameText.trim(),
   };
+}
+
+/** Snap OCR name text to a catalog Pokémon/card name when possible. */
+export function resolveCatalogName(
+  rawNameText: string,
+  parsedName: string | null,
+): { name: string | null; snapped: boolean } {
+  // Prefer the cleaned parse line, then raw OCR — do not join them (that invents
+  // duplicate-token phrases that snap to a shorter catalog name).
+  const snap =
+    (parsedName ? snapToCatalogName(parsedName) : null) ??
+    (rawNameText.trim() ? snapToCatalogName(rawNameText) : null);
+  if (snap && snap.score >= 0.62) {
+    // Keep a longer plausible parse when it only adds a known suffix to the snap.
+    if (
+      parsedName &&
+      isPlausibleCardName(parsedName) &&
+      parsedName.length > snap.name.length &&
+      parsedName.toLowerCase().startsWith(snap.name.toLowerCase())
+    ) {
+      return { name: parsedName, snapped: false };
+    }
+    return { name: snap.name, snapped: !parsedName || snap.name.toLowerCase() !== parsedName.toLowerCase() };
+  }
+  if (parsedName && isPlausibleCardName(parsedName)) return { name: parsedName, snapped: false };
+  // Garbage OCR with no confident snap — leave blank so ranking falls back to art.
+  return { name: null, snapped: false };
+}
+
+/** Soft lone-number hint for diagnostics / tests; not used as a hard match signal. */
+export function softLoneNumber(text: string): number | null {
+  return findLoneNumber(text)?.number ?? null;
 }
 
 /** Rebuild a parse from the confirm-step fields (number, set total, name). */
@@ -126,8 +193,14 @@ export function parsedFromFields(number: string, total: string, name: string): P
   const left = number.trim();
   const right = total.trim();
   const text = left && right ? `${left}/${right}` : left;
-  const parsed = parseCardOcr({ numberText: text, nameText: name });
-  if (!parsed.name && name.trim()) parsed.name = cleanNameLine(name.trim());
+  // Do not dictionary-snap typed confirm fields — trust what the user entered.
+  const parsed = parseCardOcr({ numberText: text, nameText: '' });
+  const typed = name.trim();
+  if (typed) {
+    parsed.name = cleanNameLine(typed) ?? typed;
+    parsed.nameSnapped = false;
+    parsed.rawName = typed;
+  }
   return parsed;
 }
 
@@ -151,12 +224,61 @@ function findFraction(text: string): FractionHit | null {
     if (!Number.isFinite(number) || !Number.isFinite(total)) continue;
     if (number < 1 || number > 400) continue;
     if (total < 10 || total > 400) continue;
+    // Unprefixed NN/30 celebration stamps are handled separately — never as the card number.
+    // Prefixed subsets like TG11/TG30 are real collector numbers.
+    if (!prefix && isCelebrationCollectionFraction(number, total)) continue;
+    if (!isPlausibleFraction(number, total, prefix)) continue;
     hits.push({ number, prefix, total, index: match.index ?? 0 });
   }
   if (!hits.length) return null;
-  // The collector number is the last fraction on the card; attack text rarely looks like one.
-  hits.sort((a, b) => a.index - b.index);
-  return hits[hits.length - 1];
+  // Prefer fractions that look like real set sizes (3-digit total, number padded style).
+  hits.sort((a, b) => fractionRank(b) - fractionRank(a) || a.index - b.index);
+  return hits[0];
+}
+
+/** Read the NN/30 celebration collection stamp without treating it as card number/total. */
+export function findCelebrationIndex(text: string): number | null {
+  if (!text.trim()) return null;
+  let best: number | null = null;
+  for (const match of text.matchAll(fractionPattern())) {
+    const left = cleanPrefix(match[1] ?? '');
+    const right = cleanPrefix(match[3] ?? '');
+    // TG11/TG30 etc. are subset numbers, not celebration stamps.
+    if (left || right) continue;
+    const number = Number(fixOcrDigits(match[2] ?? ''));
+    const total = Number(fixOcrDigits(match[4] ?? ''));
+    if (!isCelebrationCollectionFraction(number, total)) continue;
+    best = number;
+  }
+  return best;
+}
+
+/**
+ * Collector fractions are NNN/TTT with plausible set size. Reject stamp twins that are
+ * not the dedicated celebration /30 index (handled via findCelebrationIndex).
+ */
+export function isPlausibleFraction(number: number, total: number, prefix = ''): boolean {
+  if (!Number.isFinite(number) || !Number.isFinite(total)) return false;
+  if (number < 1 || total < 10) return false;
+  if (total > 400 || number > 400) return false;
+  if (!prefix && isCelebrationCollectionFraction(number, total)) return false;
+  // Secret rares may exceed official count.
+  if (prefix) return true;
+  // Other twin stamps (25/25) — almost never a real printed set size.
+  if (number === total && total <= 50) return false;
+  if (total < 18 && number === total) return false;
+  return true;
+}
+
+function fractionRank(hit: FractionHit): number {
+  let score = 0;
+  // Prefer classic 3-digit set totals (086, 128, 165, 198…).
+  if (hit.total >= 60) score += 3;
+  if (hit.total >= 100) score += 2;
+  if (hit.number !== hit.total) score += 2;
+  if (hit.number <= hit.total) score += 1;
+  if (hit.prefix) score += 1;
+  return score;
 }
 
 /** SVP 044 / SWSH123 / MEP 093 — promos print a prefix + number with no slash total. */
@@ -186,16 +308,13 @@ export function findSetMeta(text: string): { setCode: string; regulationMark: st
   let setCode = '';
   let regulationMark = '';
 
-  // Prefer known catalog codes; also accept well-formed unknowns.
+  // Only accept known catalog codes from OCR — junk like IEEX must not drive matching.
   const tokens = upper.match(/[A-Z]{2,5}|\d{1,2}[A-Z]/g) ?? [];
   for (const token of tokens) {
     if (IGNORE_PREFIX.has(token)) continue;
-    if (SET_CODE_TO_ID[token] || isPlausibleSetCode(token)) {
-      // Skip language tags that sit next to the code ("MEP EN").
-      if (token === 'EN' || token === 'PT') continue;
-      // Prefer longer / known codes over short TG-style number prefixes when both appear.
-      if (!setCode || SET_CODE_TO_ID[token] || token.length >= setCode.length) setCode = token;
-    }
+    if (token === 'EN' || token === 'PT' || token === 'DE' || token === 'FR' || token === 'IT' || token === 'ES') continue;
+    if (!isKnownSetCode(token)) continue;
+    if (!setCode || token.length >= setCode.length) setCode = token;
   }
 
   // Regulation mark: a lone letter D–I (modern) near the end of the strip.

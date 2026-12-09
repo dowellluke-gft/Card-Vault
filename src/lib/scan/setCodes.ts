@@ -54,13 +54,24 @@ export function isPromoSetCode(code: string): boolean {
   return PROMO_SET_CODES.has(code.toUpperCase().replace(/[^A-Z0-9]/g, ''));
 }
 
+/** True when the token is a known printed abbreviation in our catalog map. */
+export function isKnownSetCode(token: string): boolean {
+  const t = token.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return !!(t && SET_CODE_TO_ID[t]);
+}
+
 /** True when a token looks like a printed set code (SVI, MEP, 30C…), not OCR soup. */
 export function isPlausibleSetCode(token: string): boolean {
   const t = token.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (t.length < 2 || t.length > 5) return false;
   if (SET_CODE_TO_ID[t]) return true;
   // Unknown but well-formed codes: 2–4 letters, or digit+letter mixes like 30C.
-  if (/^[A-Z]{2,4}$/.test(t)) return true;
+  // Reject vowel-heavy OCR soup (IEEX, AEIO…) — real codes are consonant-heavy acronyms.
+  if (/^[A-Z]{2,4}$/.test(t)) {
+    const vowels = (t.match(/[AEIOU]/g) ?? []).length;
+    if (vowels >= Math.ceil(t.length / 2)) return false;
+    return true;
+  }
   if (/^\d{1,2}[A-Z]$/.test(t)) return true;
   return false;
 }

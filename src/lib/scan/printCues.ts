@@ -98,11 +98,13 @@ export function variantCueScore(
   const isPromo = key.includes('promo') || label.includes('promo') || key.includes('stamp') || label.includes('stamp');
   const isJumbo = key.includes('jumbo') || label.includes('jumbo') || key.includes('oversize');
 
-  if (cues.reverseLikely && isReverse) score += 0.22;
-  if (cues.holoLikely && isHolo) score += 0.18;
-  if (!cues.reverseLikely && !cues.holoLikely && isNormal) score += 0.1;
-  if (cues.reverseLikely && isNormal) score -= 0.08;
-  if (cues.holoLikely && isNormal) score -= 0.05;
+  if (cues.reverseLikely && isReverse) score += 0.18;
+  if (cues.holoLikely && isHolo) score += 0.16;
+  // Flat / ambiguous photos: prefer Normal so Reverse does not win by default.
+  if (!cues.reverseLikely && !cues.holoLikely && isNormal) score += 0.14;
+  if (!cues.reverseLikely && isReverse) score -= 0.06;
+  if (cues.reverseLikely && isNormal) score -= 0.06;
+  if (cues.holoLikely && isNormal) score -= 0.04;
   if (parsedPromo && isPromo) score += 0.15;
   if (!parsedPromo && isPromo) score -= 0.06;
   if (cues.jumboLikely && isJumbo) score += 0.2;

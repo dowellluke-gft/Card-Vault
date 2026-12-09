@@ -126,7 +126,16 @@ export function ScanConfirm({
   }, [previewUrl]);
 
   useEffect(() => {
-    const parsed = parsedFromFields(numberFromKey(debouncedKey), totalFromKey(debouncedKey), nameFromKey(debouncedKey));
+    const typedName = nameFromKey(debouncedKey);
+    const typedNumber = numberFromKey(debouncedKey);
+    const typedTotal = totalFromKey(debouncedKey);
+    // Quick search may include a number ("Weedle 001", "052/128") — fold it into the lookup.
+    const fromSearch = parseQuickSearch(typedName);
+    const parsed = parsedFromFields(
+      typedNumber || (fromSearch.number != null ? String(fromSearch.number) : ''),
+      typedTotal || (fromSearch.total != null ? String(fromSearch.total) : ''),
+      fromSearch.name || typedName,
+    );
     if (!catalog) return;
     let alive = true;
     setSearching(true);
@@ -163,6 +172,7 @@ export function ScanConfirm({
   const selected =
     matches.find((m) => matchKey(m) === selectedKey) ??
     (needsPicker || !confidentMatch ? null : matches[0] ?? null);
+  const previewMatch = selected ?? matches[0] ?? null;
   const collectionIndex = initial.collectionIndex ?? null;
   const collectionHit = !!(
     selected &&
@@ -226,7 +236,13 @@ export function ScanConfirm({
     : variants.find((s) => s.key === variantKey) ?? null;
 
   const dest = selected && slot ? scanDestination(collection.sets, selected.card.setId, slot.key) : null;
-  const artwork = slot?.image || selected?.printing?.image || selected?.card.image || matches[0]?.card.image;
+  const artwork =
+    slot?.image ||
+    selected?.printing?.image ||
+    selected?.card.image ||
+    previewMatch?.printing?.image ||
+    previewMatch?.card.image ||
+    matches[0]?.card.image;
   const showPicker = needsPicker || needsPrintingPicker(matches, confidence) || !userPickedPrinting;
 
   const save = async (forceBulk: boolean) => {
@@ -306,20 +322,32 @@ export function ScanConfirm({
           <figcaption>{useOriginal ? 'Original (no crop)' : 'Processed crop'}</figcaption>
         </figure>
         <figure>
-          {selected && artwork ? (
-            <CandidateImg cardId={selected.card.cardId} image={artwork} alt={`${selected.card.name} artwork`} />
+          {artwork && previewMatch ? (
+            <CandidateImg
+              cardId={previewMatch.card.cardId}
+              image={artwork}
+              alt={`${previewMatch.card.name} artwork`}
+            />
           ) : (
             <div className="scan-ph">{confidentMatch ? 'Pick a printing' : 'No confident match'}</div>
           )}
-          <figcaption>{selected?.printing?.variantLabel ?? (confidentMatch ? 'Selected match' : 'No confident match')}</figcaption>
+          <figcaption>
+            {selected
+              ? selected.printing?.variantLabel ?? 'Selected match'
+              : previewMatch
+                ? `Closest · ${previewMatch.card.name}`
+                : 'No confident match'}
+          </figcaption>
         </figure>
       </div>
 
       {matches.length > 0 && (
         <div className="scan-printing-block">
-          <p className="scan-printing-title">{confidentMatch ? 'Which printing is this?' : 'Closest matches'}</p>
+          <p className="scan-printing-title">
+            {confidentMatch ? 'Which printing is this?' : 'Closest matches — pick the card and printing'}
+          </p>
           <div className="scan-visual-picks" role="listbox" aria-label="Printing candidates">
-            {matches.slice(0, 5).map((match) => {
+            {matches.slice(0, 8).map((match) => {
               const key = matchKey(match);
               const label = match.printing?.variantLabel ?? 'Card';
               const src = match.printing?.image || match.card.image;
@@ -335,6 +363,8 @@ export function ScanConfirm({
                 >
                   <CandidateImg cardId={match.card.cardId} image={src} alt="" />
                   <span className="scan-visual-label">
+                    {match.card.name}
+                    <br />
                     #{match.card.localId}
                     {label ? ` · ${shortVariant(label)}` : ''}
                   </span>
@@ -373,20 +403,20 @@ export function ScanConfirm({
           <input className="input" value={total} onChange={(e) => setTotal(e.target.value)} inputMode="numeric" aria-label="Set total" placeholder="Promos leave blank" />
         </label>
         <label className="scan-name">
-          Name
+          Quick search
           <input
             className="input"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            aria-label="Card name"
-            placeholder="Type to search, e.g. pika"
+            aria-label="Quick search by name"
+            placeholder="Name and/or number, e.g. Weedle or 052"
             autoComplete="off"
           />
         </label>
       </div>
       <p className="muted small">
         {initial.setCode ? `Read set code ${initial.setCode}${initial.regulationMark ? ` · mark ${initial.regulationMark}` : ''}. ` : ''}
-        Printed like 011/086 or SVP 044. Fix anything the reader missed, or type the name to search.
+        Printed like 011/086 or SVP 044. Type a name or number above if the list is wrong — you are never stuck.
       </p>
       {!catalog && <p className="muted small">Loading the card catalog…</p>}
       {searching && <p className="muted small">Looking up matches…</p>}
@@ -549,6 +579,24 @@ function shortVariant(label: string) {
 
 function formatLocalId(localId: string) {
   return localId.replace(/^0+(\d)/, '$1');
+}
+
+/** Pull an optional NNN or NNN/TTT out of the quick-search box while keeping the name tokens. */
+function parseQuickSearch(raw: string): { name: string; number: number | null; total: number | null } {
+  const text = raw.trim();
+  if (!text) return { name: '', number: null, total: null };
+  const fraction = text.match(/\b(\d{1,3})\s*[\/|]\s*(\d{2,3})\b/);
+  if (fraction) {
+    const name = text.replace(fraction[0], ' ').replace(/\s+/g, ' ').trim();
+    return { name, number: Number(fraction[1]), total: Number(fraction[2]) };
+  }
+  const lone = text.match(/\b(\d{1,3})\b/);
+  if (lone && !/^\d+$/.test(text)) {
+    const name = text.replace(lone[0], ' ').replace(/\s+/g, ' ').trim();
+    return { name, number: Number(lone[1]), total: null };
+  }
+  if (/^\d{1,3}$/.test(text)) return { name: '', number: Number(text), total: null };
+  return { name: text, number: null, total: null };
 }
 
 function cleanInitialName(name: string | null | undefined) {

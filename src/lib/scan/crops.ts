@@ -11,16 +11,25 @@ export interface NormRect {
  * Bottom-left collector number only (e.g. 052/128). Kept narrow so the 30th
  * Celebration NN/30 stamp to the right of the number cannot dominate OCR.
  */
-export const NUMBER_CROP: NormRect = { x: 0.02, y: 0.88, w: 0.36, h: 0.1 };
+export const NUMBER_CROP: NormRect = { x: 0.02, y: 0.86, w: 0.4, h: 0.12 };
 /** Slightly taller bottom-left band when the tight crop misses the fraction. */
-export const NUMBER_CROP_WIDE: NormRect = { x: 0.01, y: 0.84, w: 0.44, h: 0.14 };
+export const NUMBER_CROP_WIDE: NormRect = { x: 0.01, y: 0.82, w: 0.5, h: 0.16 };
 /** Bottom-right band — older and some modern layouts put the number there. */
-export const NUMBER_CROP_RIGHT: NormRect = { x: 0.48, y: 0.88, w: 0.5, h: 0.1 };
+export const NUMBER_CROP_RIGHT: NormRect = { x: 0.45, y: 0.86, w: 0.53, h: 0.12 };
+/**
+ * Generous bottom third of an uncropped / letterboxed original photo.
+ * Used when the processed crop may have shaved the number strip.
+ */
+export const ORIGINAL_BOTTOM_STRIP: NormRect = { x: 0.02, y: 0.62, w: 0.96, h: 0.36 };
+/** Bottom-left half of that generous strip (collector number + set code). */
+export const ORIGINAL_BOTTOM_LEFT: NormRect = { x: 0.02, y: 0.68, w: 0.55, h: 0.3 };
 /**
  * Name band: top-left, below BASIC/STAGE, left of HP.
- * Tight on purpose so HP digits and stage labels do not drown the name.
+ * Tall enough that a slightly short crop still keeps the name.
  */
-export const NAME_CROP: NormRect = { x: 0.05, y: 0.055, w: 0.48, h: 0.085 };
+export const NAME_CROP: NormRect = { x: 0.04, y: 0.04, w: 0.52, h: 0.11 };
+/** Top band of an original phone photo — name often still readable here. */
+export const ORIGINAL_NAME_BAND: NormRect = { x: 0.05, y: 0.02, w: 0.7, h: 0.22 };
 /** Artwork window used for a light perceptual hash. */
 export const ART_CROP: NormRect = { x: 0.08, y: 0.16, w: 0.84, h: 0.42 };
 /**

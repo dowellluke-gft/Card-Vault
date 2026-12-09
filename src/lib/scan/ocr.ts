@@ -2,7 +2,7 @@
 // The photo is passed to a local worker. Language files may download once; the photo does not.
 
 import type { BandPass, PreparedBands } from './preprocess';
-import { prepareBandsFromCard } from './preprocess';
+import { prepareBandsFromCard, prepareBandsFromOriginalFrame } from './preprocess';
 import { mergeParsedReads, parseCardOcr, parseStrength, type ParsedCardText } from './parseOcr';
 import { snapToCatalogName } from './nameDictionary';
 
@@ -145,8 +145,9 @@ export async function readPreparedBands(bands: PreparedBands): Promise<{ read: O
 }
 
 /**
- * OCR both the processed crop and a letterboxed original, then merge.
- * Flat / mis-cropped frames often still have a readable number on the raw photo.
+ * OCR both the processed crop and the original photo (generous bottom-third /
+ * top name bands), then merge. Prefer real NNN/TTT (e.g. 052/128) over NN/30 stamps.
+ * Mis-cropped flats still recover the number from the raw frame.
  */
 export async function readProcessedAndOriginal(
   processed: HTMLCanvasElement,
@@ -154,8 +155,10 @@ export async function readProcessedAndOriginal(
 ): Promise<{ read: OcrRead; parsed: ParsedCardText; from: 'processed' | 'original' | 'merged' }> {
   progressListener?.('Reading the processed crop…');
   const proc = await readPreparedBands(prepareBandsFromCard(processed));
-  progressListener?.('Reading the original photo…');
-  const orig = await readPreparedBands(prepareBandsFromCard(original));
+  progressListener?.('Reading the original photo (bottom strip)…');
+  // Generous bottom-third on the original — not card-normalized bands that miss
+  // when the letterboxed phone frame does not fill 63:88 with the card.
+  const orig = await readPreparedBands(prepareBandsFromOriginalFrame(original));
   if (parseStrength(proc.parsed) === 0 && parseStrength(orig.parsed) === 0) {
     return { ...proc, from: 'processed' };
   }

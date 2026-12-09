@@ -8,6 +8,7 @@ import { celebrationBindingFromIndex, celebrationIndexFromLocalId } from '../../
 import { loadCardVariants, lookupRanked } from '../../lib/scan/lookup';
 import {
   canAutoAdd,
+  nameSimilarity,
   needsPrintingPicker,
   preferredVariant,
   verifyChipsOf,
@@ -47,6 +48,8 @@ export function ScanConfirm({
   onApplyQuad,
   onDone,
   onSkip,
+  /** When true (AI identify), never offer catalog cards that conflict with the model name. */
+  preferAiName = false,
 }: {
   previewUrl: string;
   rawUrl: string;
@@ -59,6 +62,7 @@ export function ScanConfirm({
   onApplyQuad: (quad: Quad) => void;
   onDone: (summary: string) => void;
   onSkip: () => void;
+  preferAiName?: boolean;
 }) {
   const collection = useCollection();
   const [number, setNumber] = useState(initialNumber(initial));
@@ -130,15 +134,18 @@ export function ScanConfirm({
     void lookupRanked(catalog.sets, parsed, new Set(Object.keys(collection.sets)), artCanvas)
       .then((ranked) => {
         if (!alive) return;
-        setMatches(ranked.matches);
-        setConfidence(ranked.confidence);
-        setNeedsPicker(ranked.needsPicker);
-        setConfidentMatch(ranked.confidentMatch);
+        const matches = preferAiName ? filterAiNameConflicts(parsed.name, ranked.matches) : ranked.matches;
+        const confidentMatch = preferAiName ? ranked.confidentMatch && matches.length > 0 && matches[0]!.nameMatch : ranked.confidentMatch;
+        const needsPicker = preferAiName ? !confidentMatch || needsPrintingPicker(matches, ranked.confidence) : ranked.needsPicker;
+        setMatches(matches);
+        setConfidence(matches.length ? ranked.confidence : 'low');
+        setNeedsPicker(needsPicker);
+        setConfidentMatch(confidentMatch);
         setSelectedKey((current) => {
-          if (current && ranked.matches.some((m) => matchKey(m) === current)) return current;
+          if (current && matches.some((m) => matchKey(m) === current)) return current;
           // Never silently lock a printing when fields disagree — leave unselected for the picker.
-          if (ranked.needsPicker || !ranked.confidentMatch) return null;
-          return ranked.matches[0] ? matchKey(ranked.matches[0]) : null;
+          if (needsPicker || !confidentMatch) return null;
+          return matches[0] ? matchKey(matches[0]) : null;
         });
       })
       .catch(() => {
@@ -151,7 +158,7 @@ export function ScanConfirm({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedKey, catalog, artCanvas]);
+  }, [debouncedKey, catalog, artCanvas, preferAiName]);
 
   const selected =
     matches.find((m) => matchKey(m) === selectedKey) ??
@@ -517,6 +524,13 @@ function CandidateImg({ cardId, image, alt }: { cardId: string; image?: string; 
       }}
     />
   );
+}
+
+/** Drop catalog hits that conflict with the AI-read name (including score 0). */
+function filterAiNameConflicts(modelName: string | null | undefined, matches: RankedMatch[]): RankedMatch[] {
+  const name = modelName?.trim();
+  if (!name || name.length < 2) return [];
+  return matches.filter((m) => nameSimilarity(name, m.card.name) >= 0.72);
 }
 
 function matchKey(match: RankedMatch) {

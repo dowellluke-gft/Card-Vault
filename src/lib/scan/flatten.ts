@@ -1,21 +1,33 @@
 // Detect the card in a raw frame, warp it to 63:88 only when clearly skewed, otherwise
-// keep an axis-aligned / letterboxed crop. Prefer the less destructive result.
+// keep an axis-aligned margin crop of real photo pixels. Never letterbox with black fill.
 
 import { assessQuad, detectCardQuad, grayFromRgba } from './detectCard';
-import { CARD_ASPECT, FLAT_HEIGHT, FLAT_WIDTH, fullFrameQuad, quadToPixels, type Quad } from './geometry';
+import { CARD_ASPECT, FLAT_HEIGHT, FLAT_WIDTH, fullFrameQuad, orderQuad, quadToPixels, type Quad } from './geometry';
 import { fittedSize } from './imageFile';
 import { canvasToJpeg, warpQuadToCard } from './warp';
 
+/** Minimum outward margin around the detected card (fraction of box size). */
+export const CROP_MARGIN = 0.05;
+
 export interface FlattenResult {
-  /** Perspective-corrected card JPEG (or the letterboxed original when using raw). */
+  /** Cropped JPEG (real photo pixels only — never black letterbox fill). */
   flat: Blob;
-  /** Canvas of the flattened card for OCR bands. */
+  /** Canvas of the processed crop for OCR bands (same pixels as `flat`). */
   canvas: HTMLCanvasElement;
   quad: Quad;
   confidence: number;
   method: 'mask' | 'full' | 'aabb' | 'manual' | 'original';
   /** True when perspective warp was applied. */
   warped: boolean;
+}
+
+export interface PixelCrop {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  /** True when the crop is the whole frame (edges uncertain / near-full). */
+  fullFrame: boolean;
 }
 
 export async function loadBitmap(blob: Blob): Promise<ImageBitmap> {
@@ -55,11 +67,11 @@ export async function flattenCardPhoto(
     ctx.drawImage(bitmap, 0, 0);
 
     if (opts?.useOriginal) {
-      const letterbox = letterboxToCard(canvas);
-      const flat = await canvasToJpeg(letterbox.canvas, 0.85);
+      const kept = scaleKeepAspect(canvas);
+      const flat = await canvasToJpeg(kept, 0.85);
       return {
         flat,
-        canvas: letterbox.canvas,
+        canvas: kept,
         quad: fullFrameQuad(),
         confidence: 0,
         method: 'original',
@@ -72,11 +84,12 @@ export async function flattenCardPhoto(
       const pixel = quadToPixels(opts.quad, canvas.width, canvas.height);
       const quality = assessQuad(pixel, canvas.width, canvas.height);
       if (quality.warpWorthy && quality.skew >= 0.06) {
-        const warped = warpQuadToCard(canvas, canvas.width, canvas.height, opts.quad);
+        const padded = expandNormQuad(opts.quad, CROP_MARGIN);
+        const warped = warpQuadToCard(canvas, canvas.width, canvas.height, padded);
         const flat = await canvasToJpeg(warped.canvas, 0.85);
         return { flat, canvas: warped.canvas, quad: opts.quad, confidence: 1, method: 'manual', warped: true };
       }
-      const cropped = axisAlignedContain(canvas, opts.quad);
+      const cropped = axisAlignedMarginCrop(canvas, opts.quad);
       const flat = await canvasToJpeg(cropped, 0.85);
       return { flat, canvas: cropped, quad: opts.quad, confidence: 1, method: 'manual', warped: false };
     }
@@ -95,11 +108,11 @@ export async function flattenCardPhoto(
     const detected = detectCardQuad(grayFromRgba(smallRgba.data, dw, dh));
 
     if (detected.skipCrop || detected.method === 'full') {
-      const letterbox = letterboxToCard(canvas);
-      const flat = await canvasToJpeg(letterbox.canvas, 0.85);
+      const kept = scaleKeepAspect(canvas);
+      const flat = await canvasToJpeg(kept, 0.85);
       return {
         flat,
-        canvas: letterbox.canvas,
+        canvas: kept,
         quad: detected.quad,
         confidence: detected.confidence,
         method: 'full',
@@ -107,21 +120,18 @@ export async function flattenCardPhoto(
       };
     }
 
-    // Default: axis-aligned contain crop (no stretch). Perspective warp only when the
-    // detector is very sure — never stretch a flat / near-full-frame phone photo.
+    // Perspective warp only when the detector is very sure — never stretch a flat phone photo.
     if (detected.warpWorthy && detected.confidence >= 0.7 && detected.method === 'mask') {
-      const warped = warpQuadToCard(canvas, canvas.width, canvas.height, detected.quad);
-      const safe = letterboxToCard(canvas);
+      const padded = expandNormQuad(detected.quad, CROP_MARGIN);
+      const warped = warpQuadToCard(canvas, canvas.width, canvas.height, padded);
+      const safe = scaleKeepAspect(canvas);
       const warpedOk = warpedLooksLikeCard(warped.canvas);
-      // Prefer the less destructive result when the warp clips heavily or aspect drifts.
-      if (
-        !warpedOk ||
-        (blackBorderRatio(warped.canvas) > 0.12 && blackBorderRatio(safe.canvas) < blackBorderRatio(warped.canvas))
-      ) {
-        const flat = await canvasToJpeg(safe.canvas, 0.85);
+      // Prefer the less destructive full-frame result when the warp clips heavily.
+      if (!warpedOk || blackBorderRatio(warped.canvas) > 0.08) {
+        const flat = await canvasToJpeg(safe, 0.85);
         return {
           flat,
-          canvas: safe.canvas,
+          canvas: safe,
           quad: fullFrameQuad(),
           confidence: detected.confidence * 0.7,
           method: 'full',
@@ -139,7 +149,7 @@ export async function flattenCardPhoto(
       };
     }
 
-    const cropped = axisAlignedContain(canvas, detected.quad);
+    const cropped = axisAlignedMarginCrop(canvas, detected.quad);
     const flat = await canvasToJpeg(cropped, 0.85);
     return {
       flat,
@@ -154,71 +164,128 @@ export async function flattenCardPhoto(
   }
 }
 
-/** Pad/crop the full frame into 63:88 without perspective (Use original / skip crop). */
-function letterboxToCard(source: HTMLCanvasElement) {
-  void CARD_ASPECT;
-  const canvas = document.createElement('canvas');
-  canvas.width = FLAT_WIDTH;
-  canvas.height = FLAT_HEIGHT;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return { canvas };
-  ctx.fillStyle = '#111';
-  ctx.fillRect(0, 0, FLAT_WIDTH, FLAT_HEIGHT);
-  const scale = Math.min(FLAT_WIDTH / source.width, FLAT_HEIGHT / source.height);
-  const w = source.width * scale;
-  const h = source.height * scale;
-  ctx.drawImage(source, (FLAT_WIDTH - w) / 2, (FLAT_HEIGHT - h) / 2, w, h);
-  return { canvas };
+/**
+ * Pure geometry for a margin-only crop. Padding expands outward from the detected
+ * card; when it would leave the frame, shrink that side's padding (never invent fill).
+ * Near-full / uncertain boxes return the full frame.
+ */
+export function computeMarginCrop(
+  width: number,
+  height: number,
+  normQuad: Quad,
+  margin = CROP_MARGIN,
+): PixelCrop {
+  const [tl, tr, br, bl] = normQuad;
+  const minX = Math.min(tl.x, tr.x, br.x, bl.x) * width;
+  const maxX = Math.max(tl.x, tr.x, br.x, bl.x) * width;
+  const minY = Math.min(tl.y, tr.y, br.y, bl.y) * height;
+  const maxY = Math.max(tl.y, tr.y, br.y, bl.y) * height;
+  const boxW = Math.max(1, maxX - minX);
+  const boxH = Math.max(1, maxY - minY);
+  const pad = Math.max(margin, 0.04);
+  const wantLeft = boxW * pad;
+  const wantRight = boxW * pad;
+  const wantTop = boxH * pad;
+  const wantBottom = boxH * pad;
+
+  // Shrink padding on sides that would run past the frame — never add fill pixels.
+  const left = Math.min(wantLeft, minX);
+  const top = Math.min(wantTop, minY);
+  const right = Math.min(wantRight, width - maxX);
+  const bottom = Math.min(wantBottom, height - maxY);
+
+  const sx = Math.max(0, Math.floor(minX - left));
+  const sy = Math.max(0, Math.floor(minY - top));
+  const ex = Math.min(width, Math.ceil(maxX + right));
+  const ey = Math.min(height, Math.ceil(maxY + bottom));
+  const sw = Math.max(1, ex - sx);
+  const sh = Math.max(1, ey - sy);
+  const area = (sw * sh) / (width * height);
+  const hugsEdge = sx <= 1 || sy <= 1 || ex >= width - 1 || ey >= height - 1;
+  const nearFull = area >= 0.78;
+  if (nearFull || (hugsEdge && area >= 0.65)) {
+    return { sx: 0, sy: 0, sw: width, sh: height, fullFrame: true };
+  }
+  return { sx, sy, sw, sh, fullFrame: false };
 }
 
 /**
- * Axis-aligned crop of the quad's bounding box, then contain into 63:88 without stretching.
- * Padding only ever expands outward — never trim into the detected card edges. Extra vertical
- * pad protects the name band and the bottom number strip. When the padded box covers most of
- * the frame (or hugs the bottom), letterbox the whole original instead.
+ * Assert helper for tests: given a known card rect in the source and the crop
+ * that was taken, are all four card edges inside the crop with at least `minMargin`
+ * fraction of the card size on each side (or shrunk only because of the frame)?
  */
-function axisAlignedContain(source: HTMLCanvasElement, normQuad: Quad): HTMLCanvasElement {
-  const [tl, tr, br, bl] = normQuad;
-  const minX = Math.min(tl.x, tr.x, br.x, bl.x) * source.width;
-  const maxX = Math.max(tl.x, tr.x, br.x, bl.x) * source.width;
-  const minY = Math.min(tl.y, tr.y, br.y, bl.y) * source.height;
-  const maxY = Math.max(tl.y, tr.y, br.y, bl.y) * source.height;
-  const boxW = Math.max(1, maxX - minX);
-  const boxH = Math.max(1, maxY - minY);
-  const padX = boxW * 0.06;
-  const padTop = boxH * 0.08;
-  const padBottom = boxH * 0.14;
-  const sx = Math.max(0, Math.floor(minX - padX));
-  const sy = Math.max(0, Math.floor(minY - padTop));
-  const ex = Math.min(source.width, Math.ceil(maxX + padX));
-  const ey = Math.min(source.height, Math.ceil(maxY + padBottom));
-  const sw = Math.max(1, ex - sx);
-  const sh = Math.max(1, ey - sy);
+export function cropContainsCardWithMargin(
+  crop: PixelCrop,
+  card: { x0: number; y0: number; x1: number; y1: number },
+  frame: { width: number; height: number },
+  minMargin = 0.04,
+): { ok: boolean; left: number; right: number; top: number; bottom: number } {
+  const cardW = Math.max(1, card.x1 - card.x0);
+  const cardH = Math.max(1, card.y1 - card.y0);
+  const left = (card.x0 - crop.sx) / cardW;
+  const right = (crop.sx + crop.sw - card.x1) / cardW;
+  const top = (card.y0 - crop.sy) / cardH;
+  const bottom = (crop.sy + crop.sh - card.y1) / cardH;
+  // Edge flush with the frame is allowed (padding shrunk); interior cuts are not.
+  const leftOk = left >= minMargin - 1e-6 || crop.sx <= 0;
+  const rightOk = right >= minMargin - 1e-6 || crop.sx + crop.sw >= frame.width;
+  const topOk = top >= minMargin - 1e-6 || crop.sy <= 0;
+  const bottomOk = bottom >= minMargin - 1e-6 || crop.sy + crop.sh >= frame.height;
+  // Never cut inside the card.
+  const inside =
+    crop.sx <= card.x0 + 0.5 &&
+    crop.sy <= card.y0 + 0.5 &&
+    crop.sx + crop.sw >= card.x1 - 0.5 &&
+    crop.sy + crop.sh >= card.y1 - 0.5;
+  return { ok: inside && leftOk && rightOk && topOk && bottomOk, left, right, top, bottom };
+}
 
-  // Unsure / nearly full / bottom strip at frame edge → keep the whole original photo.
-  const area = (sw * sh) / (source.width * source.height);
-  const hugsBottom = ey >= source.height - 2 || maxY >= source.height * 0.96;
-  if (area >= 0.78 || hugsBottom) {
-    return letterboxToCard(source).canvas;
-  }
-
+/** Scale the source to fit within FLAT_* without letterbox fill — output keeps source aspect. */
+function scaleKeepAspect(source: HTMLCanvasElement): HTMLCanvasElement {
+  const { width, height } = fittedSize(source.width, source.height, Math.max(FLAT_WIDTH, FLAT_HEIGHT));
   const canvas = document.createElement('canvas');
-  canvas.width = FLAT_WIDTH;
-  canvas.height = FLAT_HEIGHT;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
-  ctx.fillStyle = '#111';
-  ctx.fillRect(0, 0, FLAT_WIDTH, FLAT_HEIGHT);
-  const scale = Math.min(FLAT_WIDTH / sw, FLAT_HEIGHT / sh);
-  const dw = sw * scale;
-  const dh = sh * scale;
-  ctx.drawImage(source, sx, sy, sw, sh, (FLAT_WIDTH - dw) / 2, (FLAT_HEIGHT - dh) / 2, dw, dh);
+  ctx.drawImage(source, 0, 0, width, height);
   return canvas;
 }
 
-/** Expose letterbox for OCR of the original frame (bottom-third / name-band reads). */
+/**
+ * Axis-aligned crop of the quad's bounding box with outward-only margin.
+ * Uses only real surrounding photo pixels — never black letterbox fill.
+ */
+function axisAlignedMarginCrop(source: HTMLCanvasElement, normQuad: Quad): HTMLCanvasElement {
+  const crop = computeMarginCrop(source.width, source.height, normQuad, CROP_MARGIN);
+  if (crop.fullFrame) return scaleKeepAspect(source);
+
+  const maxEdge = Math.max(FLAT_WIDTH, FLAT_HEIGHT);
+  const { width, height } = fittedSize(crop.sw, crop.sh, maxEdge);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, width, height);
+  return canvas;
+}
+
+/** Expand a normalized quad outward from its centroid (for warp margin). */
+function expandNormQuad(quad: Quad, margin: number): Quad {
+  const [tl, tr, br, bl] = orderQuad(quad);
+  const cx = (tl.x + tr.x + br.x + bl.x) / 4;
+  const cy = (tl.y + tr.y + br.y + bl.y) / 4;
+  const expand = (p: { x: number; y: number }) => ({
+    x: Math.max(0, Math.min(1, p.x + (p.x - cx) * margin * 2)),
+    y: Math.max(0, Math.min(1, p.y + (p.y - cy) * margin * 2)),
+  });
+  return orderQuad([expand(tl), expand(tr), expand(br), expand(bl)]);
+}
+
+/** @deprecated Prefer scaleKeepAspect / rawFrameCanvas — kept for older call sites. */
 export function letterboxOriginal(source: HTMLCanvasElement) {
-  return letterboxToCard(source);
+  return { canvas: scaleKeepAspect(source) };
 }
 
 /**

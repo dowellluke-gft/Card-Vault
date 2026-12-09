@@ -172,7 +172,6 @@ export function ScanConfirm({
   const selected =
     matches.find((m) => matchKey(m) === selectedKey) ??
     (needsPicker || !confidentMatch ? null : matches[0] ?? null);
-  const previewMatch = selected ?? matches[0] ?? null;
   const collectionIndex = initial.collectionIndex ?? null;
   const collectionHit = !!(
     selected &&
@@ -236,13 +235,17 @@ export function ScanConfirm({
     : variants.find((s) => s.key === variantKey) ?? null;
 
   const dest = selected && slot ? scanDestination(collection.sets, selected.card.setId, slot.key) : null;
+  const nameTyped = isPlausibleCardName(name) || name.trim().length >= 2;
+  // Empty name OCR must not surface an unrelated art-hash "closest" — push search instead.
+  const offerClosest = confidentMatch || (nameTyped && matches.length > 0);
+  const displayMatches = offerClosest ? matches : [];
+  const previewMatch = selected ?? (offerClosest ? matches[0] ?? null : null);
   const artwork =
     slot?.image ||
     selected?.printing?.image ||
     selected?.card.image ||
     previewMatch?.printing?.image ||
-    previewMatch?.card.image ||
-    matches[0]?.card.image;
+    previewMatch?.card.image;
   const showPicker = needsPicker || needsPrintingPicker(matches, confidence) || !userPickedPrinting;
 
   const save = async (forceBulk: boolean) => {
@@ -291,15 +294,17 @@ export function ScanConfirm({
   return (
     <div className="scan-confirm">
       <p className={`scan-confidence pill ${confidence === 'high' ? 'good' : confidence === 'medium' ? 'accent' : 'bad'}`}>
-        {!confidentMatch
-          ? 'No confident match — type the name to search, or pick a closest candidate below. Nothing is added automatically.'
-          : confidence === 'high' && !showPicker
-            ? 'This looks right. Confirm the printing before it is added.'
-            : showPicker
-              ? 'Which printing is this? Nothing is added until you choose.'
-              : confidence === 'medium'
-                ? 'Check the set and the printing. Nothing is added until you confirm.'
-                : 'Low confidence — type the name or pick a printing below. Nothing is added automatically.'}
+        {!confidentMatch && !offerClosest
+          ? 'No confident match — type the card name in Quick search below. Nothing is added automatically.'
+          : !confidentMatch
+            ? 'No confident match — type the name to search, or pick a closest candidate below. Nothing is added automatically.'
+            : confidence === 'high' && !showPicker
+              ? 'This looks right. Confirm the printing before it is added.'
+              : showPicker
+                ? 'Which printing is this? Nothing is added until you choose.'
+                : confidence === 'medium'
+                  ? 'Check the set and the printing. Nothing is added until you confirm.'
+                  : 'Low confidence — type the name or pick a printing below. Nothing is added automatically.'}
       </p>
 
       {(chips || collectionIndex != null) && (
@@ -341,13 +346,63 @@ export function ScanConfirm({
         </figure>
       </div>
 
-      {matches.length > 0 && (
+      <div className={`scan-fields${!offerClosest ? ' scan-fields-priority' : ''}`}>
+        <label>
+          Number
+          <input className="input" value={number} onChange={(e) => setNumber(e.target.value)} inputMode="text" aria-label="Card number" />
+        </label>
+        <label>
+          Set total
+          <input className="input" value={total} onChange={(e) => setTotal(e.target.value)} inputMode="numeric" aria-label="Set total" placeholder="Promos leave blank" />
+        </label>
+        <label className="scan-name">
+          Quick search
+          <input
+            className="input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            aria-label="Quick search by name"
+            placeholder="Type the card name, e.g. Jirachi"
+            autoComplete="off"
+            autoFocus={!offerClosest && !confidentMatch}
+          />
+        </label>
+      </div>
+      {!offerClosest && !confidentMatch && (
+        <p className="suggest small" style={{ marginTop: 0 }}>
+          Name wasn’t read — search for the card here. No unrelated “closest” guess is shown.
+        </p>
+      )}
+      <p className="muted small">
+        {initial.setCode ? `Read set code ${initial.setCode}${initial.regulationMark ? ` · mark ${initial.regulationMark}` : ''}. ` : ''}
+        Printed like 011/086 or SVP 044. Type a name or number above if the list is wrong — you are never stuck.
+      </p>
+
+      <div className="scan-crop-tools">
+        <label className="check-row" style={{ marginBottom: 0 }}>
+          <input type="checkbox" checked={useOriginal} onChange={(e) => onUseOriginal(e.target.checked)} />
+          <span>Use original photo</span>
+        </label>
+        <button type="button" className="btn small" onClick={() => setAdjustOpen((v) => !v)}>
+          {adjustOpen ? 'Hide corners' : 'Adjust corners'}
+        </button>
+      </div>
+      {adjustOpen && !useOriginal && (
+        <div className="scan-adjust">
+          <CornerAdjust rawUrl={rawUrl} quad={draftQuad} onChange={setDraftQuad} />
+          <button type="button" className="btn small primary" onClick={() => onApplyQuad(draftQuad)}>
+            Apply crop
+          </button>
+        </div>
+      )}
+
+      {displayMatches.length > 0 && (
         <div className="scan-printing-block">
           <p className="scan-printing-title">
             {confidentMatch ? 'Which printing is this?' : 'Closest matches — pick the card and printing'}
           </p>
           <div className="scan-visual-picks" role="listbox" aria-label="Printing candidates">
-            {matches.slice(0, 8).map((match) => {
+            {displayMatches.slice(0, 8).map((match) => {
               const key = matchKey(match);
               const label = match.printing?.variantLabel ?? 'Card';
               const src = match.printing?.image || match.card.image;
@@ -375,58 +430,15 @@ export function ScanConfirm({
         </div>
       )}
 
-      <div className="scan-crop-tools">
-        <label className="check-row" style={{ marginBottom: 0 }}>
-          <input type="checkbox" checked={useOriginal} onChange={(e) => onUseOriginal(e.target.checked)} />
-          <span>Use original photo</span>
-        </label>
-        <button type="button" className="btn small" onClick={() => setAdjustOpen((v) => !v)}>
-          {adjustOpen ? 'Hide corners' : 'Adjust corners'}
-        </button>
-      </div>
-      {adjustOpen && !useOriginal && (
-        <div className="scan-adjust">
-          <CornerAdjust rawUrl={rawUrl} quad={draftQuad} onChange={setDraftQuad} />
-          <button type="button" className="btn small primary" onClick={() => onApplyQuad(draftQuad)}>
-            Apply crop
-          </button>
-        </div>
-      )}
-
-      <div className="scan-fields">
-        <label>
-          Number
-          <input className="input" value={number} onChange={(e) => setNumber(e.target.value)} inputMode="text" aria-label="Card number" />
-        </label>
-        <label>
-          Set total
-          <input className="input" value={total} onChange={(e) => setTotal(e.target.value)} inputMode="numeric" aria-label="Set total" placeholder="Promos leave blank" />
-        </label>
-        <label className="scan-name">
-          Quick search
-          <input
-            className="input"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            aria-label="Quick search by name"
-            placeholder="Name and/or number, e.g. Weedle or 052"
-            autoComplete="off"
-          />
-        </label>
-      </div>
-      <p className="muted small">
-        {initial.setCode ? `Read set code ${initial.setCode}${initial.regulationMark ? ` · mark ${initial.regulationMark}` : ''}. ` : ''}
-        Printed like 011/086 or SVP 044. Type a name or number above if the list is wrong — you are never stuck.
-      </p>
       {!catalog && <p className="muted small">Loading the card catalog…</p>}
       {searching && <p className="muted small">Looking up matches…</p>}
       {searchError && <div className="error-box">{searchError}</div>}
 
       <div className="scan-matches" role="listbox" aria-label="Possible cards">
-        {matches.length === 0 && !searching && catalog && (
+        {displayMatches.length === 0 && !searching && catalog && (
           <p className="muted small">No catalog card matched yet. Type a few letters of the name.</p>
         )}
-        {matches.map((match) => {
+        {displayMatches.map((match) => {
           const key = matchKey(match);
           const src = match.printing?.image || match.card.image;
           return (

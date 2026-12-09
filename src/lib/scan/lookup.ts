@@ -165,19 +165,16 @@ export async function lookupRanked(
     }
   }
 
-  // Name OCR empty but number/total produced candidates — still art-rank a broader pool so a
-  // false 001/086 cannot hide the photographed Pokémon (Weedle case).
-  if (artCanvas && !parsed.name) {
-    const broad = await loadArtFallbackPool(sets, startedIds);
-    const artRanked = await rankWithOptionalArt(parsed, broad, artCanvas);
-    if (artRanked.matches.length) {
-      ranked = {
-        matches: uniqueRanked([...artRanked.matches, ...ranked.matches]).slice(0, 10),
-        confidence: artRanked.confidence,
-      };
-    } else if (ranked.matches.length === 0) {
-      ranked = artRanked;
-    }
+  // Name OCR empty: never invent an unrelated "closest" from a broad art-hash pool
+  // (that produced Mega Golisopod for a Jirachi photo). Re-rank existing number/total
+  // candidates with art only — if none exist, leave the list empty so the UI shows search.
+  if (artCanvas && !parsed.name && ranked.matches.length > 0) {
+    ranked = await rankWithOptionalArt(
+      parsed,
+      ranked.matches.map((m) => m.card),
+      artCanvas,
+      ranked.matches,
+    );
   }
 
   // Last resort: name-only catalog search so the UI never ends on an empty list when we read a name.
@@ -232,36 +229,6 @@ export async function lookupRanked(
     confidentMatch: gated.confident,
     identityReason: gated.reason,
   };
-}
-
-async function loadArtFallbackPool(sets: SetSummary[], startedIds?: ReadonlySet<string>) {
-  const prefer = [...sets]
-    .sort((a, b) => {
-      const aStarted = startedIds?.has(a.id) ? 0 : 1;
-      const bStarted = startedIds?.has(b.id) ? 0 : 1;
-      if (aStarted !== bStarted) return aStarted - bStarted;
-      return b.order - a.order;
-    })
-    .slice(0, 6);
-  const parsed: ParsedCardText = {
-    number: null,
-    prefix: '',
-    total: null,
-    name: null,
-    setCode: '',
-    regulationMark: '',
-    isPromo: false,
-    collectionIndex: null,
-    rawNumber: '',
-    rawName: '',
-  };
-  // Reuse set loader by faking totals from each preferred set.
-  const cards: MatchCard[] = [];
-  for (const summary of prefer) {
-    const part = await loadBySetHints(sets, { ...parsed, total: summary.official || summary.total, setCode: '' }, startedIds);
-    cards.push(...part);
-  }
-  return uniqueCards(cards).slice(0, 80);
 }
 
 async function loadBySetHints(sets: SetSummary[], parsed: ParsedCardText, startedIds?: ReadonlySet<string>) {

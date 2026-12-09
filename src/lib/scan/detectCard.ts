@@ -25,10 +25,10 @@ export interface DetectResult {
  * (set symbol, NNN/TTT, regulation mark). Bottom/top need more pad than the sides
  * because those printed bands are darker than the art and fall out of the blob.
  */
-const OUTSET = 0.06;
-const OUTSET_Y = 0.1;
-const AABB_PAD_X = 0.08;
-const AABB_PAD_Y = 0.12;
+const OUTSET = 0.08;
+const OUTSET_Y = 0.12;
+const AABB_PAD_X = 0.1;
+const AABB_PAD_Y = 0.14;
 
 /**
  * Brightness segmentation against a dark (or light) border, then four extreme points
@@ -66,15 +66,15 @@ export function detectCardQuad(gray: GrayImage): DetectResult {
   const fill = on / (w * h);
 
   // Card already fills most of the frame (or mask failed) — keep the whole photo.
-  // Near-full frames are exactly when AABB tends to shave the darker bottom strip.
-  if (fill < 0.08 || fill > 0.82) {
-    const skipCrop = fill > 0.65 || (frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18 && fill > 0.5);
+  // Hand-held shots that nearly fill the phone frame must never get a tight AABB crop.
+  if (fill < 0.08 || fill > 0.78) {
+    const skipCrop = fill > 0.58 || (frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18 && fill > 0.45);
     return {
       quad: fullFrameQuad(),
       confidence: fill > 0.85 ? 0.35 : 0.1,
       method: 'full',
       warpWorthy: false,
-      skipCrop: skipCrop || fill > 0.82,
+      skipCrop: skipCrop || fill > 0.78,
     };
   }
 
@@ -99,8 +99,8 @@ export function detectCardQuad(gray: GrayImage): DetectResult {
       0.25,
       Math.min(0.95, 0.35 + quality.aspectScore * 0.25 + quality.angleScore * 0.25 + (1 - Math.abs(fill - 0.45)) * 0.15),
     );
-    // Large inset cards that sit near the frame bottom — keep full frame rather than risk clipping the strip.
-    if (nearFrameBottom(expanded, h) || quality.area >= 0.72) {
+    // Large / near-edge cards — keep full frame rather than risk clipping any side.
+    if (nearFrameBottom(expanded, h) || nearFrameSide(expanded, w) || quality.area >= 0.62) {
       return {
         quad: fullFrameQuad(),
         confidence: conf * 0.85,
@@ -124,11 +124,12 @@ export function detectCardQuad(gray: GrayImage): DetectResult {
   const aabbArea = quadArea(aabbQuadNorm);
   if (aabbArea >= 0.2 && aabbArea <= 0.98) {
     const aabbQuality = assessQuad(aabb, w, h, blobArea);
-    // Near-full AABB, near-card frame, or bottom hugging the frame → keep the whole photo.
+    // Near-full AABB, near-card frame, or any edge hugging the frame → keep the whole photo.
     if (
-      aabbArea >= 0.72 ||
+      aabbArea >= 0.62 ||
       nearFrameBottom(aabb, h) ||
-      (aabbArea >= 0.65 && frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18)
+      nearFrameSide(aabb, w) ||
+      (aabbArea >= 0.55 && frameAspectRatio >= 0.85 && frameAspectRatio <= 1.18)
     ) {
       return {
         quad: fullFrameQuad(),
@@ -356,6 +357,12 @@ function aabbCorners(blob: BlobInfo, padFracX: number, padFracY: number, w: numb
 function nearFrameBottom(corners: Point[], h: number) {
   const margin = Math.max(4, Math.round(h * 0.04));
   return corners.some((p) => p.y >= h - 1 - margin);
+}
+
+/** True when any corner sits near the left/right frame edge (hand-held fill risk). */
+function nearFrameSide(corners: Point[], w: number) {
+  const margin = Math.max(4, Math.round(w * 0.04));
+  return corners.some((p) => p.x <= margin || p.x >= w - 1 - margin);
 }
 
 function dist(a: Point, b: Point) {

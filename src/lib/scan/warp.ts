@@ -45,17 +45,15 @@ export function warpQuadToCard(
       const u = (x + 0.5) / outWidth;
       const sample = applyHomography(forward, u, v);
       const o = (y * outWidth + x) * 4;
-      if (sample.x < 0 || sample.y < 0 || sample.x >= sourceWidth - 1 || sample.y >= sourceHeight - 1) {
-        dst[o] = dst[o + 1] = dst[o + 2] = 0;
-        dst[o + 3] = 255;
-        continue;
-      }
-      const x0 = sample.x | 0;
-      const y0 = sample.y | 0;
-      const x1 = x0 + 1;
-      const y1 = y0 + 1;
-      const fx = sample.x - x0;
-      const fy = sample.y - y0;
+      // Clamp to the source edge instead of painting black letterbox fill.
+      const sx = Math.max(0, Math.min(sourceWidth - 1.001, sample.x));
+      const sy = Math.max(0, Math.min(sourceHeight - 1.001, sample.y));
+      const x0 = sx | 0;
+      const y0 = sy | 0;
+      const x1 = Math.min(sourceWidth - 1, x0 + 1);
+      const y1 = Math.min(sourceHeight - 1, y0 + 1);
+      const fx = sx - x0;
+      const fy = sy - y0;
       const i00 = (y0 * sourceWidth + x0) * 4;
       const i10 = (y0 * sourceWidth + x1) * 4;
       const i01 = (y1 * sourceWidth + x0) * 4;

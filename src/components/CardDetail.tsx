@@ -164,12 +164,21 @@ export function CardDetail({
                 }}
                 style={{ aspectRatio: '63 / 88', background: '#e3e6eb' }}
               />
-              {needsOversizeOverlay(slot) && <OversizeBanner />}
+              {needsOversizeOverlay(slot) && (
+                <div className="oversize-banner-layer">
+                  <OversizeBanner />
+                </div>
+              )}
             </div>
           ) : (
             <div className={`pocket missing${isJumboSlot(slot) ? ' jumbo' : ''}`} style={{ cursor: 'default' }}>
-              <div className="art">{needsOversizeOverlay(slot) && <OversizeBanner />}</div>
+              <div className="art" />
               <div className="placeholder"><span className="num">#{slot.localId}</span><span className="nm">{slot.name}</span></div>
+              {needsOversizeOverlay(slot) && (
+                <div className="oversize-banner-layer">
+                  <OversizeBanner />
+                </div>
+              )}
             </div>
           )}
           {slot.illustrator && <div className="muted small" style={{ marginTop: 8, textAlign: 'center' }}>Illustrated by {slot.illustrator}</div>}

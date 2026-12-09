@@ -238,9 +238,14 @@ h2 { font-size: 18px; }
 }
 .pocket .art { position: absolute; inset: 4px; border-radius: 4px; overflow: hidden; background: #cfd3da; }
 .pocket .art img { width: 100%; height: 100%; object-fit: cover; }
-/* Match TCGplayer's baked-in jumbo watermark when the source art lacks one. */
+/* Match TCGplayer's baked-in jumbo watermark when the source art lacks one.
+   Layer sits above art/foil/placeholder (z-index 2) and below info/price/number chips (z-index 4). */
+.oversize-banner-layer {
+  position: absolute; inset: 4px; border-radius: 4px; overflow: hidden;
+  z-index: 2; pointer-events: none;
+}
 .oversize-banner {
-  position: absolute; left: 50%; top: 50%; z-index: 1; pointer-events: none;
+  position: absolute; left: 50%; top: 50%; pointer-events: none;
   width: 145%; height: 15.5%;
   transform: translate(-50%, -50%) rotate(-34deg);
   background: #4a4a4a;
@@ -248,7 +253,7 @@ h2 { font-size: 18px; }
   box-shadow: 0 1px 0 rgba(0,0,0,.25);
 }
 .oversize-banner-text {
-  color: #fff; font-weight: 800; font-size: clamp(7px, 7.2cqi, 13px);
+  color: #fff; font-weight: 800; font-size: clamp(8px, calc(var(--pocket-w, 120px) * 0.072), 13px);
   letter-spacing: 0.06em; white-space: nowrap; line-height: 1;
   text-shadow: 0 1px 0 rgba(0,0,0,.2);
   font-family: Arial, Helvetica, sans-serif;
@@ -258,6 +263,7 @@ h2 { font-size: 18px; }
   box-shadow: 0 6px 20px rgba(0,0,0,.25);
 }
 .detail-art img { width: 100%; border-radius: 0; box-shadow: none; display: block; }
+.detail-art .oversize-banner-layer { inset: 0; border-radius: 0; z-index: 2; }
 .detail-art .oversize-banner { height: 14%; }
 .detail-art .oversize-banner-text { font-size: clamp(14px, 5.5vw, 22px); }
 /* Fully missing and partial share the same light haze so art looks consistent;

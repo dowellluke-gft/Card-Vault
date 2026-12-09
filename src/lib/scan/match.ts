@@ -1,6 +1,7 @@
 // Rank catalog cards / printings against a parsed photo. Number + set total + set
 // code narrow the set; name and print cues break ties. Never auto-adds.
 
+import { celebrationBindingFromIndex, celebrationIndexFromLocalId } from './celebrationIndex';
 import type { ParsedCardText } from './parseOcr';
 import { setIdsForCode } from './setCodes';
 
@@ -36,6 +37,8 @@ export interface VerifyChips {
   number: boolean;
   set: boolean;
   symbol: boolean;
+  /** 30th Celebration NN/30 stamp matched the binder collection index. */
+  collectionIndex: boolean;
 }
 
 export interface RankedMatch {
@@ -87,13 +90,27 @@ export function localIdParts(localId: string): { prefix: string; number: number 
   return { prefix: (match[1] ?? '').toUpperCase(), number: Number(match[2]) };
 }
 
-export function verifyChipsOf(match: RankedMatch): VerifyChips {
+export function verifyChipsOf(match: RankedMatch, collectionIndexMatch = false): VerifyChips {
   return {
     name: match.nameMatch,
     number: match.numberMatch,
     set: match.setMatch,
     symbol: match.symbolMatch,
+    collectionIndex: collectionIndexMatch,
   };
+}
+
+/** Count distinct identity signals that agree on this candidate. */
+export function signalCount(match: RankedMatch, collectionIndexMatch = false): number {
+  let n = 0;
+  if (match.nameMatch || match.nameScore >= 0.72) n++;
+  if (match.numberMatch) n++;
+  if (match.totalMatch) n++;
+  if (match.setMatch) n++;
+  if (match.symbolMatch || (match.symbolScore ?? 0) >= 0.62) n++;
+  if ((match.artScore ?? 0) >= 0.6) n++;
+  if (collectionIndexMatch) n++;
+  return n;
 }
 
 /** Fields disagree or confidence is weak — UI must show a picker, never silent guess. */
@@ -116,37 +133,43 @@ export function needsPrintingPicker(matches: RankedMatch[], confidence: MatchCon
 export function rankMatches(parsed: ParsedCardText, cards: MatchCard[]): { matches: RankedMatch[]; confidence: MatchConfidence } {
   const ranked: RankedMatch[] = [];
   const codeIds = parsed.setCode ? new Set(setIdsForCode(parsed.setCode)) : null;
+  const celebration = parsed.collectionIndex != null ? celebrationBindingFromIndex(parsed.collectionIndex) : null;
 
   for (const card of cards) {
     const id = localIdParts(card.localId);
     if (!id) continue;
-    const hasFraction = parsed.number != null && parsed.total != null;
+    // hasHardFraction undefined (confirm fields / tests) still counts as a real fraction.
+    const hasFraction = parsed.number != null && parsed.total != null && parsed.hasHardFraction !== false;
     const numberMatch =
       parsed.number != null &&
       id.number === parsed.number &&
       prefixOk(parsed.prefix, id.prefix) &&
       (hasFraction || parsed.isPromo || parsed.setCode !== '');
-    // Lone OCR numbers are soft hints only — glare often invents digits.
-    const softNumber = parsed.number != null && id.number === parsed.number && prefixOk(parsed.prefix, id.prefix);
     const totalMatch = parsed.total != null && (card.official === parsed.total || card.total === parsed.total);
-    const setMatch = setMatchesCard(parsed, card, codeIds, totalMatch);
+    let setMatch = setMatchesCard(parsed, card, codeIds, totalMatch);
     const nameScore = parsed.name ? bestNameScore(parsed.name, card.name) : 0;
     const nameMatch = nameScore >= 0.72;
+    const collectionHit = !!(
+      celebration &&
+      (card.cardId === celebration.cardId ||
+        (card.setId === celebration.setId && id.number === celebration.originalNumber))
+    );
+    if (collectionHit) setMatch = true;
+
+    // Reject strong name disagreements even if number somehow aligned.
+    if (parsed.name && nameScore < 0.4 && nameScore > 0 && numberMatch && !collectionHit) continue;
 
     // A full printed fraction is a strong signal but not exclusive when the name is clear.
-    if (hasFraction && !numberMatch && !(parsed.name && nameScore >= 0.85)) continue;
-    if (parsed.total != null && !totalMatch && !(parsed.name && nameScore >= 0.85) && !setMatch) continue;
-    if (codeIds && codeIds.size && !codeIds.has(card.setId) && !(parsed.name && nameScore >= 0.9) && !totalMatch) {
-      // Soft: keep near-misses when total also matches another set, but prefer code hits later.
-    }
-    if (parsed.number == null && parsed.total == null && !parsed.setCode && nameScore < 0.55) continue;
-    if (parsed.number == null && parsed.total == null && !parsed.setCode && !parsed.name) continue;
+    if (hasFraction && !numberMatch && !(parsed.name && nameScore >= 0.85) && !collectionHit) continue;
+    if (parsed.total != null && !totalMatch && !(parsed.name && nameScore >= 0.85) && !setMatch && !collectionHit) continue;
+    if (parsed.number == null && parsed.total == null && !parsed.setCode && !celebration && nameScore < 0.55) continue;
+    if (parsed.number == null && parsed.total == null && !parsed.setCode && !parsed.name && !celebration) continue;
 
     let score = nameScore * 0.45;
     if (numberMatch) score += 0.22;
-    else if (softNumber && !hasFraction) score += 0.08;
     if (totalMatch) score += 0.14;
     if (setMatch) score += 0.16;
+    if (collectionHit) score += 0.2;
     if (parsed.isPromo && card.isPromoSet) score += 0.08;
     if (parsed.isPromo && !card.isPromoSet) score -= 0.05;
     if (nameScore >= 0.85) score += 0.06;
@@ -154,22 +177,31 @@ export function rankMatches(parsed: ParsedCardText, cards: MatchCard[]): { match
     if (!parsed.prefix && id.prefix && !parsed.isPromo) score -= 0.04;
     if (nameScore >= 0.92) score += 0.04;
     // Penalize set-code mismatches so same-number cards across sets separate cleanly.
-    if (codeIds && codeIds.size && !codeIds.has(card.setId)) score -= 0.12;
+    if (codeIds && codeIds.size && !codeIds.has(card.setId) && !collectionHit) score -= 0.12;
 
-    ranked.push({
+    const row: RankedMatch = {
       card,
       score: round(Math.max(0, Math.min(1, score))),
       nameScore: round(nameScore),
-      numberMatch: !!(numberMatch || (softNumber && (hasFraction || parsed.isPromo))),
+      numberMatch: !!numberMatch,
       totalMatch,
       setMatch,
       nameMatch,
       symbolMatch: false,
-    });
+    };
+
+    // Require at least two agreeing signals when we have multiple fields, else keep as low-confidence closest.
+    const signals = signalCount(row, collectionHit);
+    if (signals < 2 && (hasFraction || parsed.name || celebration)) {
+      // Keep for "closest matches" but cap score so it cannot look confident alone.
+      row.score = round(Math.min(row.score, 0.42));
+    }
+
+    ranked.push(row);
   }
   ranked.sort((a, b) => b.score - a.score || b.nameScore - a.nameScore || a.card.setName.localeCompare(b.card.setName));
   const matches = ranked.slice(0, 8);
-  return { matches, confidence: confidenceOf(matches) };
+  return { matches, confidence: confidenceOf(matches, parsed) };
 }
 
 function setMatchesCard(
@@ -225,20 +257,26 @@ function prefixOk(parsed: string, card: string): boolean {
   return parsed === card;
 }
 
-function confidenceOf(matches: RankedMatch[]): MatchConfidence {
+function confidenceOf(matches: RankedMatch[], parsed?: ParsedCardText): MatchConfidence {
   const top = matches[0];
   if (!top) return 'low';
   const second = matches[1]?.score ?? 0;
   const gap = top.score - second;
+  const collectionHit = !!(
+    parsed?.collectionIndex != null &&
+    celebrationIndexFromLocalId(top.card.localId) === parsed.collectionIndex
+  );
+  const signals = signalCount(top, collectionHit);
+  if (signals < 2) return 'low';
   if (top.numberMatch && top.setMatch && top.nameMatch && gap >= 0.06) return 'high';
   if (top.numberMatch && top.totalMatch) {
     if (top.nameScore >= 0.8 && gap >= 0.06) return 'high';
-    if (top.nameScore >= 0.45 || matches.length === 1) return 'medium';
+    if (top.nameScore >= 0.45 || collectionHit) return 'medium';
     return 'low';
   }
+  if (collectionHit && (top.nameMatch || top.numberMatch) && gap >= 0.04) return 'medium';
   if (top.setMatch && top.nameMatch && gap >= 0.05) return 'medium';
-  // Name-only / partial OCR: useful for the typeahead path, never auto-add.
-  if (top.nameScore >= 0.85 && gap >= 0.05) return 'medium';
+  if (top.nameScore >= 0.85 && gap >= 0.05 && signals >= 2) return 'medium';
   return 'low';
 }
 

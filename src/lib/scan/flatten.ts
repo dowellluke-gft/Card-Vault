@@ -1,7 +1,8 @@
-// Detect the card in a raw frame, warp it to 63:88, and return a JPEG for OCR + storage.
+// Detect the card in a raw frame, warp it to 63:88 only when clearly skewed, otherwise
+// keep an axis-aligned / letterboxed crop. Prefer the less destructive result.
 
-import { detectCardQuad, grayFromRgba } from './detectCard';
-import { CARD_ASPECT, FLAT_HEIGHT, FLAT_WIDTH, fullFrameQuad, type Quad } from './geometry';
+import { assessQuad, detectCardQuad, grayFromRgba } from './detectCard';
+import { CARD_ASPECT, FLAT_HEIGHT, FLAT_WIDTH, fullFrameQuad, quadToPixels, type Quad } from './geometry';
 import { fittedSize } from './imageFile';
 import { canvasToJpeg, warpQuadToCard } from './warp';
 
@@ -12,7 +13,9 @@ export interface FlattenResult {
   canvas: HTMLCanvasElement;
   quad: Quad;
   confidence: number;
-  method: 'mask' | 'full' | 'manual' | 'original';
+  method: 'mask' | 'full' | 'aabb' | 'manual' | 'original';
+  /** True when perspective warp was applied. */
+  warped: boolean;
 }
 
 export async function loadBitmap(blob: Blob): Promise<ImageBitmap> {
@@ -60,39 +63,93 @@ export async function flattenCardPhoto(
         quad: fullFrameQuad(),
         confidence: 0,
         method: 'original',
+        warped: false,
       };
     }
 
-    let quad = opts?.quad;
-    let confidence = 1;
-    let method: FlattenResult['method'] = 'manual';
-    if (!quad) {
-      // Detect on a smaller gray buffer.
-      const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
-      const dw = Math.max(16, Math.round(canvas.width * scale));
-      const dh = Math.max(16, Math.round(canvas.height * scale));
-      const small = document.createElement('canvas');
-      small.width = dw;
-      small.height = dh;
-      const sctx = small.getContext('2d', { willReadFrequently: true });
-      if (!sctx) throw new Error('This browser cannot read that picture.');
-      sctx.drawImage(canvas, 0, 0, dw, dh);
-      const smallRgba = sctx.getImageData(0, 0, dw, dh);
-      const detected = detectCardQuad(grayFromRgba(smallRgba.data, dw, dh));
-      quad = detected.quad;
-      confidence = detected.confidence;
-      method = detected.method;
+    // Manual corner adjust — honor the user's quad, but still avoid wild stretch when nearly aligned.
+    if (opts?.quad) {
+      const pixel = quadToPixels(opts.quad, canvas.width, canvas.height);
+      const quality = assessQuad(pixel, canvas.width, canvas.height);
+      if (quality.warpWorthy && quality.skew >= 0.06) {
+        const warped = warpQuadToCard(canvas, canvas.width, canvas.height, opts.quad);
+        const flat = await canvasToJpeg(warped.canvas, 0.85);
+        return { flat, canvas: warped.canvas, quad: opts.quad, confidence: 1, method: 'manual', warped: true };
+      }
+      const cropped = axisAlignedContain(canvas, opts.quad);
+      const flat = await canvasToJpeg(cropped, 0.85);
+      return { flat, canvas: cropped, quad: opts.quad, confidence: 1, method: 'manual', warped: false };
     }
 
-    const warped = warpQuadToCard(canvas, canvas.width, canvas.height, quad);
-    const flat = await canvasToJpeg(warped.canvas, 0.85);
-    return { flat, canvas: warped.canvas, quad, confidence, method };
+    // Auto-detect on a smaller gray buffer.
+    const scale = Math.min(1, 480 / Math.max(canvas.width, canvas.height));
+    const dw = Math.max(16, Math.round(canvas.width * scale));
+    const dh = Math.max(16, Math.round(canvas.height * scale));
+    const small = document.createElement('canvas');
+    small.width = dw;
+    small.height = dh;
+    const sctx = small.getContext('2d', { willReadFrequently: true });
+    if (!sctx) throw new Error('This browser cannot read that picture.');
+    sctx.drawImage(canvas, 0, 0, dw, dh);
+    const smallRgba = sctx.getImageData(0, 0, dw, dh);
+    const detected = detectCardQuad(grayFromRgba(smallRgba.data, dw, dh));
+
+    if (detected.skipCrop || detected.method === 'full') {
+      const letterbox = letterboxToCard(canvas);
+      const flat = await canvasToJpeg(letterbox.canvas, 0.85);
+      return {
+        flat,
+        canvas: letterbox.canvas,
+        quad: detected.quad,
+        confidence: detected.confidence,
+        method: 'full',
+        warped: false,
+      };
+    }
+
+    // Default: axis-aligned contain crop (no stretch). Only warp when confidently skewed.
+    if (detected.warpWorthy && detected.confidence >= 0.55) {
+      const warped = warpQuadToCard(canvas, canvas.width, canvas.height, detected.quad);
+      const safe = letterboxToCard(canvas);
+      // Prefer the less destructive result when the warp clips heavily (black borders).
+      if (blackBorderRatio(warped.canvas) > 0.12 && blackBorderRatio(safe.canvas) < blackBorderRatio(warped.canvas)) {
+        const flat = await canvasToJpeg(safe.canvas, 0.85);
+        return {
+          flat,
+          canvas: safe.canvas,
+          quad: fullFrameQuad(),
+          confidence: detected.confidence * 0.7,
+          method: 'full',
+          warped: false,
+        };
+      }
+      const flat = await canvasToJpeg(warped.canvas, 0.85);
+      return {
+        flat,
+        canvas: warped.canvas,
+        quad: detected.quad,
+        confidence: detected.confidence,
+        method: detected.method === 'aabb' ? 'aabb' : 'mask',
+        warped: true,
+      };
+    }
+
+    const cropped = axisAlignedContain(canvas, detected.quad);
+    const flat = await canvasToJpeg(cropped, 0.85);
+    return {
+      flat,
+      canvas: cropped,
+      quad: detected.quad,
+      confidence: detected.confidence,
+      method: detected.method === 'aabb' ? 'aabb' : 'mask',
+      warped: false,
+    };
   } finally {
     bitmap.close();
   }
 }
 
-/** Pad/crop the full frame into 63:88 without perspective (Use original). */
+/** Pad/crop the full frame into 63:88 without perspective (Use original / skip crop). */
 function letterboxToCard(source: HTMLCanvasElement) {
   void CARD_ASPECT;
   const canvas = document.createElement('canvas');
@@ -107,4 +164,51 @@ function letterboxToCard(source: HTMLCanvasElement) {
   const h = source.height * scale;
   ctx.drawImage(source, (FLAT_WIDTH - w) / 2, (FLAT_HEIGHT - h) / 2, w, h);
   return { canvas };
+}
+
+/**
+ * Axis-aligned crop of the quad's bounding box, then contain into 63:88 without stretching.
+ */
+function axisAlignedContain(source: HTMLCanvasElement, normQuad: Quad): HTMLCanvasElement {
+  const [tl, tr, br, bl] = normQuad;
+  const minX = Math.min(tl.x, tr.x, br.x, bl.x) * source.width;
+  const maxX = Math.max(tl.x, tr.x, br.x, bl.x) * source.width;
+  const minY = Math.min(tl.y, tr.y, br.y, bl.y) * source.height;
+  const maxY = Math.max(tl.y, tr.y, br.y, bl.y) * source.height;
+  const padX = (maxX - minX) * 0.02;
+  const padY = (maxY - minY) * 0.02;
+  const sx = Math.max(0, Math.floor(minX - padX));
+  const sy = Math.max(0, Math.floor(minY - padY));
+  const sw = Math.max(1, Math.min(source.width - sx, Math.ceil(maxX - minX + padX * 2)));
+  const sh = Math.max(1, Math.min(source.height - sy, Math.ceil(maxY - minY + padY * 2)));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = FLAT_WIDTH;
+  canvas.height = FLAT_HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, FLAT_WIDTH, FLAT_HEIGHT);
+  const scale = Math.min(FLAT_WIDTH / sw, FLAT_HEIGHT / sh);
+  const dw = sw * scale;
+  const dh = sh * scale;
+  ctx.drawImage(source, sx, sy, sw, sh, (FLAT_WIDTH - dw) / 2, (FLAT_HEIGHT - dh) / 2, dw, dh);
+  return canvas;
+}
+
+function blackBorderRatio(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return 0;
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let dark = 0;
+  const band = Math.max(2, Math.floor(Math.min(width, height) * 0.06));
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (x >= band && y >= band && x < width - band && y < height - band) continue;
+      const i = (y * width + x) * 4;
+      if (data[i] + data[i + 1] + data[i + 2] < 40) dark++;
+    }
+  }
+  const borderPixels = width * height - Math.max(0, width - 2 * band) * Math.max(0, height - 2 * band);
+  return borderPixels ? dark / borderPixels : 0;
 }

@@ -3,6 +3,7 @@
 
 import type { BandPass, PreparedBands } from './preprocess';
 import { parseCardOcr, type ParsedCardText } from './parseOcr';
+import { snapToCatalogName } from './nameDictionary';
 
 export interface OcrRead {
   numberText: string;
@@ -53,33 +54,68 @@ async function recognizeBand(reader: Reader, canvas: HTMLCanvasElement, mode: 'n
     });
   } else {
     await reader.setParameters({
-      tessedit_pageseg_mode: '6',
-      tessedit_char_whitelist: '',
+      tessedit_pageseg_mode: '7',
+      tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\'-. ',
     });
   }
   return (await reader.recognize(canvas)).data.text ?? '';
 }
 
-async function bestText(reader: Reader, passes: BandPass[], mode: 'number' | 'name'): Promise<string> {
+async function bestNumberText(reader: Reader, passes: BandPass[]): Promise<string> {
   let best = '';
   let bestScore = -1;
   for (const pass of passes) {
-    const text = await recognizeBand(reader, pass.canvas, mode);
-    const score = mode === 'number' ? numberTextScore(text) : nameTextScore(text);
+    const text = await recognizeBand(reader, pass.canvas, 'number');
+    const score = numberTextScore(text);
     if (score > bestScore) {
       best = text;
       bestScore = score;
     }
-    // Good enough — stop early to keep scans snappy.
-    if (mode === 'number' && score >= 8) break;
-    if (mode === 'name' && score >= 10) break;
+    if (score >= 8) break;
   }
   return best;
 }
 
+/**
+ * OCR every name preprocess variant, then pick the text that snaps best to the
+ * catalog dictionary (or the cleanest letter score as a fallback).
+ */
+async function bestNameText(reader: Reader, passes: BandPass[]): Promise<string> {
+  const texts: string[] = [];
+  let bestRaw = '';
+  let bestRawScore = -1;
+  let bestSnap = '';
+  let bestSnapScore = -1;
+
+  for (const pass of passes) {
+    const text = await recognizeBand(reader, pass.canvas, 'name');
+    if (!text.trim()) continue;
+    texts.push(text);
+    const rawScore = nameTextScore(text);
+    if (rawScore > bestRawScore) {
+      bestRaw = text;
+      bestRawScore = rawScore;
+    }
+    const snap = snapToCatalogName(text);
+    if (snap && snap.score > bestSnapScore) {
+      bestSnap = text;
+      bestSnapScore = snap.score;
+    }
+    // Exact/high dictionary hit — stop early.
+    if (snap && snap.score >= 0.92) break;
+  }
+
+  if (bestSnapScore >= 0.62) return bestSnap;
+  // Join a few variants so parseCardOcr / dictionary can still salvage a token.
+  if (texts.length > 1) return [bestRaw, ...texts.filter((t) => t !== bestRaw).slice(0, 3)].join('\n');
+  return bestRaw;
+}
+
 function numberTextScore(text: string) {
-  if (/\d\s*[\/|]\s*\d/.test(text)) return 10;
-  if (/\d{2,3}/.test(text)) return 4;
+  // Prefer real NNN/TTT fractions over lone stamp digits.
+  if (/\d{2,3}\s*[\/|]\s*\d{2,3}/.test(text)) return 10;
+  if (/\d\s*[\/|]\s*\d/.test(text)) return 8;
+  if (/\d{2,3}/.test(text)) return 3;
   return text.trim().length ? 1 : 0;
 }
 
@@ -97,11 +133,11 @@ function nameTextScore(text: string) {
 export async function readPreparedBands(bands: PreparedBands): Promise<{ read: OcrRead; parsed: ParsedCardText }> {
   const reader = await getReader();
   progressListener?.('Reading the card number…');
-  const left = await bestText(reader, bands.numberLeft, 'number');
-  const wide = fractionish(left) ? '' : await bestText(reader, bands.numberWide, 'number');
-  const right = fractionish(left) || fractionish(wide) ? '' : await bestText(reader, bands.numberRight, 'number');
+  const left = await bestNumberText(reader, bands.numberLeft);
+  const wide = fractionish(left) ? '' : await bestNumberText(reader, bands.numberWide);
+  const right = fractionish(left) || fractionish(wide) ? '' : await bestNumberText(reader, bands.numberRight);
   progressListener?.('Reading the card name…');
-  const nameText = await bestText(reader, bands.name, 'name');
+  const nameText = await bestNameText(reader, bands.name);
   const numberText = [left, wide, right].filter(Boolean).join('\n');
   const read = { numberText, nameText };
   return { read, parsed: parseCardOcr(read) };
@@ -136,5 +172,5 @@ export async function releaseReader() {
 }
 
 function fractionish(text: string) {
-  return /\d\s*[\/|]\s*\d/.test(text);
+  return /\d{2,3}\s*[\/|]\s*\d{2,3}/.test(text) || /\d\s*[\/|]\s*\d/.test(text);
 }

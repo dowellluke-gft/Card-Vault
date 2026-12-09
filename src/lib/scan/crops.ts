@@ -7,14 +7,20 @@ export interface NormRect {
   h: number;
 }
 
-/** Bottom-left collector number, e.g. 011/086. */
-export const NUMBER_CROP: NormRect = { x: 0, y: 0.82, w: 0.58, h: 0.16 };
-/** Wider bottom-left band when the tight crop misses the fraction. */
-export const NUMBER_CROP_WIDE: NormRect = { x: 0, y: 0.72, w: 0.72, h: 0.26 };
+/**
+ * Bottom-left collector number only (e.g. 052/128). Kept narrow so the 30th
+ * Celebration / logo stamp at bottom-center cannot leak into the OCR band.
+ */
+export const NUMBER_CROP: NormRect = { x: 0.02, y: 0.88, w: 0.42, h: 0.1 };
+/** Slightly taller bottom-left band when the tight crop misses the fraction. */
+export const NUMBER_CROP_WIDE: NormRect = { x: 0.01, y: 0.84, w: 0.5, h: 0.14 };
 /** Bottom-right band — older and some modern layouts put the number there. */
-export const NUMBER_CROP_RIGHT: NormRect = { x: 0.42, y: 0.82, w: 0.56, h: 0.16 };
-/** Name bar under the top border. */
-export const NAME_CROP: NormRect = { x: 0.04, y: 0.035, w: 0.72, h: 0.12 };
+export const NUMBER_CROP_RIGHT: NormRect = { x: 0.48, y: 0.88, w: 0.5, h: 0.1 };
+/**
+ * Name band: top-left, below BASIC/STAGE, left of HP.
+ * Tight on purpose so HP digits and stage labels do not drown the name.
+ */
+export const NAME_CROP: NormRect = { x: 0.05, y: 0.055, w: 0.48, h: 0.085 };
 /** Artwork window used for a light perceptual hash. */
 export const ART_CROP: NormRect = { x: 0.08, y: 0.16, w: 0.84, h: 0.42 };
 /**

@@ -6,6 +6,8 @@ import { mapPool } from '../../data/http';
 import { cardImage, td } from '../../data/tcgdex';
 import type { SetSummary, Slot } from '../../data/types';
 import { getRemembered } from '../useSetData';
+import { applyIdentityToMatches, identifyFromOcr } from './cardIdentity';
+import { celebrationBindingFromIndex } from './celebrationIndex';
 import { artSignatureFromUrl, artSimilarity } from './artHash';
 import type { MatchCard, MatchConfidence, RankedMatch } from './match';
 import { nameSimilarity, needsPrintingPicker, rankMatches } from './match';
@@ -20,11 +22,16 @@ const PRINTING_CARD_LIMIT = 5;
 
 /** Sets that match printed total and/or set code. Started binders first. */
 export function candidateSets(sets: SetSummary[], parsed: ParsedCardText, startedIds?: ReadonlySet<string>): SetSummary[] {
-  const codeIds = parsed.setCode ? new Set(setIdsForCode(parsed.setCode)) : null;
+  const codeIds = new Set<string>(parsed.setCode ? setIdsForCode(parsed.setCode) : []);
+  if (parsed.collectionIndex != null) codeIds.add('30th');
   let pool: SetSummary[] = [];
 
-  if (codeIds && codeIds.size) {
-    pool = sets.filter((s) => codeIds.has(s.id));
+  if (parsed.collectionIndex != null) {
+    pool = sets.filter((s) => s.id === '30th' || s.id === '30th-c');
+  }
+  if (codeIds.size) {
+    const byCode = sets.filter((s) => codeIds.has(s.id));
+    pool = uniqueSummaries([...pool, ...byCode]);
   }
   if (parsed.total != null) {
     const byTotal = sets.filter((s) => s.official === parsed.total || s.total === parsed.total);
@@ -47,8 +54,8 @@ export function candidateSets(sets: SetSummary[], parsed: ParsedCardText, starte
       const aStarted = startedIds?.has(a.id) ? 0 : 1;
       const bStarted = startedIds?.has(b.id) ? 0 : 1;
       if (aStarted !== bStarted) return aStarted - bStarted;
-      const aCode = codeIds?.has(a.id) ? 0 : 1;
-      const bCode = codeIds?.has(b.id) ? 0 : 1;
+      const aCode = codeIds.has(a.id) ? 0 : 1;
+      const bCode = codeIds.has(b.id) ? 0 : 1;
       if (aCode !== bCode) return aCode - bCode;
       return b.order - a.order;
     })
@@ -60,15 +67,28 @@ export async function lookupCandidates(
   parsed: ParsedCardText,
   startedIds?: ReadonlySet<string>,
 ): Promise<MatchCard[]> {
-  const bySet =
-    parsed.total != null || parsed.setCode || parsed.isPromo ? await loadBySetHints(sets, parsed, startedIds) : [];
+  // Celebration index alone should still pull the 30th set (and mapped card).
+  const celebration = parsed.collectionIndex != null ? celebrationBindingFromIndex(parsed.collectionIndex) : null;
+  const wantSets =
+    parsed.total != null || parsed.setCode || parsed.isPromo || !!celebration
+      ? await loadBySetHints(sets, parsed, startedIds)
+      : [];
+  let bySet = wantSets;
+  if (celebration) {
+    const thirtieth = sets.find((s) => s.id === '30th');
+    if (thirtieth && !bySet.some((c) => c.setId === '30th')) {
+      const extra = await loadBySetHints(sets, { ...parsed, setCode: '30C', total: 128 }, startedIds);
+      bySet = uniqueCards([...extra, ...bySet]);
+    }
+  }
   if (parsed.name && parsed.name.trim().length >= 2) {
     const named = await searchCardsByName(parsed.name, bySet, 40);
     const enriched = named.map((hit) => enrichSet(hit.card, sets));
-    if (parsed.total != null || parsed.setCode) {
+    if (parsed.total != null || parsed.setCode || celebration) {
       const matched = enriched.filter((c) => {
         if (parsed.total != null && (c.official === parsed.total || c.total === parsed.total)) return true;
         if (parsed.setCode && setIdsForCode(parsed.setCode).includes(c.setId)) return true;
+        if (celebration && c.cardId === celebration.cardId) return true;
         return false;
       });
       if (matched.length) return uniqueCards([...matched, ...bySet, ...enriched]);
@@ -82,6 +102,9 @@ export interface LookupRankedResult {
   matches: RankedMatch[];
   confidence: MatchConfidence;
   needsPicker: boolean;
+  /** False when identity signals conflict — UI should show "No confident match". */
+  confidentMatch: boolean;
+  identityReason?: string;
 }
 
 /** Rank OCR/total/set-code matches, expand top cards into printings, blend art + symbol. */
@@ -111,13 +134,66 @@ export async function lookupRanked(
     ranked = await rankWithOptionalArt(parsed, ranked.matches.map((m) => m.card), artCanvas, ranked.matches);
   }
 
-  const withPrintings = await expandToPrintings(ranked.matches, parsed, artCanvas, sets);
-  const confidence = confidenceFrom(withPrintings);
+  // When name OCR is empty/garbage, fall back to art-hash ranking over a wider pool.
+  if (ranked.matches.length === 0 && artCanvas && !parsed.name) {
+    const broad = await loadArtFallbackPool(sets, startedIds);
+    ranked = await rankWithOptionalArt(parsed, broad, artCanvas);
+  }
+
+  const identity = identifyFromOcr({
+    numberText: parsed.rawNumber,
+    nameText: parsed.rawName || parsed.name || '',
+  });
+  // Prefer the live confirm fields over re-OCR of raw strings.
+  identity.parsed = parsed;
+  identity.name = parsed.name;
+  identity.number = parsed.number;
+  identity.total = parsed.total;
+  identity.collectionIndex = parsed.collectionIndex ?? identity.collectionIndex;
+  identity.setCode = parsed.setCode || identity.setCode;
+
+  const gated = applyIdentityToMatches(identity, ranked.matches);
+  const pool = gated.matches.length ? gated.matches : ranked.matches;
+  const withPrintings = await expandToPrintings(pool, parsed, artCanvas, sets);
+  const confidence = gated.confident ? confidenceFrom(withPrintings) : 'low';
+  const slice = withPrintings.slice(0, 5);
   return {
-    matches: withPrintings.slice(0, 5),
+    matches: slice,
     confidence,
-    needsPicker: needsPrintingPicker(withPrintings.slice(0, 5), confidence),
+    needsPicker: !gated.confident || needsPrintingPicker(slice, confidence),
+    confidentMatch: gated.confident,
+    identityReason: gated.reason,
   };
+}
+
+async function loadArtFallbackPool(sets: SetSummary[], startedIds?: ReadonlySet<string>) {
+  const prefer = [...sets]
+    .sort((a, b) => {
+      const aStarted = startedIds?.has(a.id) ? 0 : 1;
+      const bStarted = startedIds?.has(b.id) ? 0 : 1;
+      if (aStarted !== bStarted) return aStarted - bStarted;
+      return b.order - a.order;
+    })
+    .slice(0, 6);
+  const parsed: ParsedCardText = {
+    number: null,
+    prefix: '',
+    total: null,
+    name: null,
+    setCode: '',
+    regulationMark: '',
+    isPromo: false,
+    collectionIndex: null,
+    rawNumber: '',
+    rawName: '',
+  };
+  // Reuse set loader by faking totals from each preferred set.
+  const cards: MatchCard[] = [];
+  for (const summary of prefer) {
+    const part = await loadBySetHints(sets, { ...parsed, total: summary.official || summary.total, setCode: '' }, startedIds);
+    cards.push(...part);
+  }
+  return uniqueCards(cards).slice(0, 80);
 }
 
 async function loadBySetHints(sets: SetSummary[], parsed: ParsedCardText, startedIds?: ReadonlySet<string>) {
@@ -182,6 +258,17 @@ function uniqueCards(cards: MatchCard[]): MatchCard[] {
     if (seen.has(card.cardId)) continue;
     seen.add(card.cardId);
     out.push(card);
+  }
+  return out;
+}
+
+function uniqueSummaries(list: SetSummary[]): SetSummary[] {
+  const seen = new Set<string>();
+  const out: SetSummary[] = [];
+  for (const s of list) {
+    if (seen.has(s.id)) continue;
+    seen.add(s.id);
+    out.push(s);
   }
   return out;
 }

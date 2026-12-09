@@ -24,6 +24,7 @@ function parsed(partial: Partial<ParsedCardText> & Pick<ParsedCardText, 'total'>
     setCode: '',
     regulationMark: '',
     isPromo: false,
+    collectionIndex: null,
     rawNumber: '',
     rawName: '',
     ...partial,

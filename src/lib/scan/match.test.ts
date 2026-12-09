@@ -20,6 +20,8 @@ function parsed(partial: Partial<ParsedCardText>): ParsedCardText {
     setCode: '',
     regulationMark: '',
     isPromo: false,
+    collectionIndex: null,
+    hasHardFraction: partial.number != null && partial.total != null ? true : undefined,
     rawNumber: '',
     rawName: '',
     ...partial,

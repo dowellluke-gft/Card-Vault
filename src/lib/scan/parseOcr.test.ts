@@ -138,10 +138,33 @@ describe('parseCardOcr', () => {
     expect(isPlausibleCollectorField('TG11')).toBe(true);
   });
 
-  it('still accepts a clean lone number when glare ate the slash total', () => {
-    const parsed = parseCardOcr({ numberText: '025', nameText: 'Pikachu' });
-    expect(parsed.number).toBe(25);
+  it('does not promote a lone stamp digit to the card number (needs NNN/TTT)', () => {
+    const parsed = parseCardOcr({ numberText: '30', nameText: 'Pikachu' });
+    expect(parsed.number).toBeNull();
     expect(parsed.total).toBeNull();
+    expect(parsed.name).toBe('Pikachu');
+  });
+
+  it('treats 30/30 as a celebration collection index, not the card number', () => {
+    const onlyStamp = parseCardOcr({ numberText: '30/30', nameText: 'Pikachu' });
+    expect(onlyStamp.collectionIndex).toBe(30);
+    expect(onlyStamp.number).toBeNull();
+    expect(onlyStamp.total).toBeNull();
+    expect(onlyStamp.setCode).toBe('30C');
+
+    const both = parseCardOcr({ numberText: '052/128\n30/30\n30C EN', nameText: 'Pikachu' });
+    expect(both.number).toBe(52);
+    expect(both.total).toBe(128);
+    expect(both.collectionIndex).toBe(30);
+    expect(both.number).not.toBe(30);
+  });
+
+  it('prefers 052/128 over a celebration stamp when both appear', () => {
+    const parsed = parseCardOcr({ numberText: 'IEEX\n30/30\n052/128', nameText: 'SUA Re pee' });
+    expect(parsed.number).toBe(52);
+    expect(parsed.total).toBe(128);
+    expect(parsed.collectionIndex).toBe(30);
+    expect(parsed.setCode).not.toBe('IEEX');
     expect(parsed.name).toBe('Pikachu');
   });
 });

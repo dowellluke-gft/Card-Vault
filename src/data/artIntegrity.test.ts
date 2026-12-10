@@ -48,6 +48,22 @@ describe('Classic Collection art integrity', () => {
   });
 });
 
+describe('placeholder backfill stays name-checked', () => {
+  it('uses TCGplayer product photos for MEP promos that now have a listing', () => {
+    expect(CARD_ART['mep-111']?.image).toBe('https://tcgplayer-cdn.tcgplayer.com/product/730455_200w.jpg');
+    expect(CARD_ART['mep-055']?.image).toContain('/709969_');
+    expect(CARD_ART['mep-117']?.image).toContain('/731799_');
+    expect(CARD_ART['mep-111']?.source).toBe('tcgplayer');
+    expect(CARD_ART['mep-111']?.replaces ?? false).toBe(false);
+  });
+
+  it('does not invent art for MEP 120 or trainer-kit energies that have no photo', () => {
+    expect(CARD_ART['mep-120']?.image).toBe('art-pending/mep-120.webp');
+    expect(CARD_ART['tk-sm-r-1']?.image).toMatch(/^art-pending\//);
+    expect(CARD_ART['tk-hs-g-20']?.image).toMatch(/^art-pending\//);
+  });
+});
+
 describe('art audit recovery rules', () => {
   it('documents that recoverPtcg must name-match (guard against regressions in the script text)', () => {
     const src = readFileSync(resolve(root, 'scripts/audit-missing-art.mjs'), 'utf8');

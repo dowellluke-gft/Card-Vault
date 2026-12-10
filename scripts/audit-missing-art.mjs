@@ -576,18 +576,18 @@ async function drawCard({ file, setName, number, name, rarity }) {
   write('num.txt', number ? `#${number}` : ' ');
   write('name.txt', (name || 'Card').slice(0, 34));
   write('rarity.txt', (rarity || ' ').slice(0, 28));
-  write('mark.txt', 'art pending');
   const text = (fileName, size, color, x, y, font) =>
     `drawtext=fontfile=${font}:textfile=${join(dir, fileName)}:fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}`;
+  // No grey "art pending" slab — name and number on the card frame until a real scan exists.
   const vf = [
     `drawbox=x=16:y=16:w=${CARD_W - 32}:h=${CARD_H - 32}:color=0x1B2433:t=14`,
     `drawbox=x=34:y=34:w=${CARD_W - 68}:h=${CARD_H - 68}:color=0xC4A46A:t=3`,
-    `drawbox=x=56:y=118:w=${CARD_W - 112}:h=430:color=0xD7DEEA:t=fill`,
-    text('set.txt', 26, '0x1B2433', '(w-text_w)/2', '62', FONT_BOLD),
-    text('mark.txt', 22, '0x8EA0B8', '(w-text_w)/2', '310', FONT),
-    text('name.txt', 32, '0x1B2433', '(w-text_w)/2', '590', FONT_BOLD),
-    text('num.txt', 24, '0x243044', '(w-text_w)/2', '660', FONT),
-    text('rarity.txt', 20, '0x5C6B82', '(w-text_w)/2', '710', FONT),
+    `drawbox=x=70:y=150:w=${CARD_W - 140}:h=2:color=0xC4A46A:t=fill`,
+    `drawbox=x=70:y=560:w=${CARD_W - 140}:h=2:color=0xC4A46A:t=fill`,
+    text('set.txt', 22, '0x5C6B82', '(w-text_w)/2', '78', FONT),
+    text('name.txt', 36, '0x1B2433', '(w-text_w)/2', '(h-text_h)/2', FONT_BOLD),
+    text('num.txt', 26, '0x243044', '(w-text_w)/2', '620', FONT_BOLD),
+    text('rarity.txt', 20, '0x5C6B82', '(w-text_w)/2', '680', FONT),
   ].join(',');
   try {
     await ff([

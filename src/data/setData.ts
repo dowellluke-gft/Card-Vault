@@ -18,7 +18,7 @@ import { HttpError } from './http';
  * what lets IndexedDB keep serving a cached set; forgetting to bump leaves browsers on the old
  * pocket list until a manual refresh or the daily price update.
  */
-export const SET_SCHEMA = 17;
+export const SET_SCHEMA = 18;
 const key = (id: string) => `set:${id}`;
 
 export type Progress = (done: number, total: number, label: string) => void;

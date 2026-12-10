@@ -2,6 +2,10 @@
 
 Generated 2026-12-09T02:31:04.003Z
 
+> Follow-up: 22 placeholders (MEP 055–063, 111–117, and the six Yellow A alternates) now point at name-checked TCGplayer photos. 17 remain `art-pending` (MEP 120, trainer-kit energies/communication, My First Battle Potion/Switch, and HGSS kit Gyarados — its listed photo is Call of Legends 20/95). See the PR description.
+
+
+
 ## Summary
 
 | Metric | Count |

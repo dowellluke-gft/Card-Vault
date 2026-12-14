@@ -3,9 +3,9 @@
  * Leaves updateCheck.ts (fetch index.html?v=… with cache:'no-store') working. */
 
 // Bump these when the install shell or caching policy changes so activate drops old caches.
-// v8: drop shells that could still serve Classic Collection art jumbled by #26 number-matched fallbacks.
-const SHELL = 'card-vault-shell-v8';
-const ASSETS = 'card-vault-assets-v8';
+// v9: binder Bulk tab + All-copies bulk/extras presentation.
+const SHELL = 'card-vault-shell-v9';
+const ASSETS = 'card-vault-assets-v9';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

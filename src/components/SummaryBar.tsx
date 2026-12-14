@@ -4,7 +4,7 @@ import type { SetLoadState } from '../lib/useSetData';
 import { dateLabel, money, pct } from '../lib/format';
 import { useCollection } from '../store/collection';
 import type { SetCollection } from '../store/types';
-import { ALL, computeStats, sealedStats, spentFor, type CopyView } from '../store/stats';
+import { ALL, BULK, computeStats, sealedStats, spentFor, type CopyView } from '../store/stats';
 import type { SealedData } from '../data/sealed';
 import { valueHistory } from '../store/snapshots';
 import { AddExpenseModal, ExpenseList, GainLoss } from './Expenses';
@@ -33,11 +33,24 @@ export function SummaryBar({
   const [adding, setAdding] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
-  const st = computeStats(data, sc, view);
-  const all = view === ALL ? st : computeStats(data, sc, ALL);
+  const st = computeStats(data, sc, view === BULK ? ALL : view);
+  const all = view === ALL || view === BULK ? st : computeStats(data, sc, ALL);
   const sealedSt = sealedStats(sc, sealed?.products);
-  // What you hold in this set: every copy's cards (+ extras) plus sealed products.
-  const holdings = all.valueOwned + sealedSt.value;
+  const bulkForSet = (collection.bulk ?? []).filter((e) => e.setId === setId);
+  const bulkCount = bulkForSet.reduce((sum, e) => sum + e.qty, 0);
+  const bulkValue = bulkForSet.reduce((sum, e) => sum + (e.price ?? 0) * e.qty, 0);
+  // Binder extras are already in all.valueOwned for ALL/BULK; add scanned bulk value once.
+  const spareNote =
+    view === ALL || view === BULK
+      ? [
+          st.extrasCount ? `${st.extrasCount} extras (${money(st.extrasValue)})` : '',
+          bulkCount ? `${bulkCount} bulk (${money(bulkValue)})` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
+  // What you hold in this set: every copy's cards (+ extras + bulk) plus sealed products.
+  const holdings = all.valueOwned + bulkValue + sealedSt.value;
   const expenses = collection.expenses.filter((e) => e.setId === setId);
   const spent = spentFor(collection.expenses, setId);
   const multi = sc.copies.length > 1;
@@ -51,17 +64,28 @@ export function SummaryBar({
     <div className="summary card" aria-label="Set summary">
       <div className="summary-stats">
         <div className="stat">
-          <span className="lbl">Cards owned{view === ALL ? ' (all copies)' : ''}</span>
-          <span className="val">
-            {st.ownedCount.toLocaleString()} <span className="muted" style={{ fontSize: 14 }}>of {st.totalCount.toLocaleString()}</span>
+          <span className="lbl">
+            {view === BULK ? 'Bulk / extras' : `Cards owned${view === ALL ? ' (all copies)' : ''}`}
           </span>
-          <div className="progress"><div style={{ width: `${st.pct * 100}%` }} /></div>
-          <span className="sub">{pct(st.pct)} complete</span>
+          <span className="val">
+            {view === BULK ? (
+              <>
+                {(st.extrasCount + bulkCount).toLocaleString()}{' '}
+                <span className="muted" style={{ fontSize: 14 }}>spare</span>
+              </>
+            ) : (
+              <>
+                {st.ownedCount.toLocaleString()} <span className="muted" style={{ fontSize: 14 }}>of {st.totalCount.toLocaleString()}</span>
+              </>
+            )}
+          </span>
+          {view !== BULK && <div className="progress"><div style={{ width: `${st.pct * 100}%` }} /></div>}
+          <span className="sub">{view === BULK ? spareNote || 'no spares yet' : pct(st.pct) + ' complete'}</span>
         </div>
         <div className="stat">
           <span className="lbl">Value owned</span>
-          <span className="val">{money(st.valueOwned)}</span>
-          <span className="sub">{view === ALL && st.extrasCount ? `incl. ${st.extrasCount} extras (${money(st.extrasValue)})` : 'market value'}</span>
+          <span className="val">{money(view === BULK ? st.extrasValue + bulkValue : st.valueOwned + (view === ALL ? bulkValue : 0))}</span>
+          <span className="sub">{spareNote ? `incl. ${spareNote}` : 'market value'}</span>
         </div>
         <div className="stat">
           <span className="lbl">Cost to complete</span>

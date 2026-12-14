@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL, defaultCopyView, resolveCopyView, shortCopyLabel } from './stats';
+import { ALL, BULK, defaultCopyView, resolveCopyView, shortCopyLabel } from './stats';
 
 const multi = {
   copies: [
@@ -42,6 +42,11 @@ describe('resolveCopyView (mid-visit)', () => {
 
   it('falls back to All copies when the selected copy was deleted', () => {
     expect(resolveCopyView('c9', multi)).toBe(ALL);
+  });
+
+  it('keeps the Bulk tab selection', () => {
+    expect(resolveCopyView(BULK, multi)).toBe(BULK);
+    expect(resolveCopyView(BULK, { copies: [{ id: 'c1', name: 'Copy 1' }] })).toBe(BULK);
   });
 });
 

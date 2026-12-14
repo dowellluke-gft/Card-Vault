@@ -20,6 +20,7 @@ interface RowProps {
   mode: ListRowMode;
   official?: number;
   extras?: number;
+  bulkQty?: number;
   highlight?: boolean;
   onClick: (slot: Slot, origin?: CelebrateOrigin | null) => void;
   onInfo: (slot: Slot) => void;
@@ -31,11 +32,13 @@ export const CollectionListRow = memo(function CollectionListRow({
   mode,
   official,
   extras = 0,
+  bulkQty = 0,
   highlight = false,
   onClick,
   onInfo,
   onToggleCopy,
 }: RowProps) {
+  const spare = extras + bulkQty;
   const pending = publicUrl(PENDING_ART);
   const [src, setSrc] = useState(() => publicUrl(slot.image));
   const [imgFailed, setImgFailed] = useState(false);
@@ -104,9 +107,18 @@ export const CollectionListRow = memo(function CollectionListRow({
             <span>{slot.rarity || '—'}</span>
             <span aria-hidden>·</span>
             <span>{slot.variantLabel}</span>
-            {extras > 0 && (
-              <span className="collection-list-extra" title={`${extras} extra`}>
-                +{extras}
+            {spare > 0 && (
+              <span
+                className="collection-list-extra"
+                title={
+                  bulkQty > 0 && extras > 0
+                    ? `${spare} bulk/extra (${extras} binder · ${bulkQty} bulk)`
+                    : bulkQty > 0
+                      ? `${bulkQty} in bulk`
+                      : `${extras} bulk/extra`
+                }
+              >
+                +{spare}
               </span>
             )}
             {mode.kind === 'single' && mode.owned && mode.condition && mode.condition !== 'NM' && (

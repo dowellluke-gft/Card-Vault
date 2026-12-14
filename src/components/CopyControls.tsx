@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { addCopy, copyHasData, removeCopy, renameCopy, setCopyCount } from '../store/collection';
 import { MAX_COPIES, type SetCollection } from '../store/types';
-import { ALL, type CopyView } from '../store/stats';
+import { ALL, BULK, type CopyView } from '../store/stats';
 import { Modal } from './Modal';
 
 export function CopySwitcher({ sc, view, onChange, onManage }: { sc: SetCollection; view: CopyView; onChange: (v: CopyView) => void; onManage: () => void }) {
@@ -19,6 +19,15 @@ export function CopySwitcher({ sc, view, onChange, onManage }: { sc: SetCollecti
             {c.name || 'Untitled'}
           </button>
         ))}
+        <button
+          role="tab"
+          aria-selected={view === BULK}
+          className={view === BULK ? 'on' : ''}
+          onClick={() => onChange(BULK)}
+          title="Spare cards: binder extras and scanned bulk for this set"
+        >
+          Bulk
+        </button>
       </div>
       <button className="btn small" onClick={onManage}>
         {multi ? `Manage copies (${sc.copies.length})` : 'Building more than one? Add copies'}

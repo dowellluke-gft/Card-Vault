@@ -4,7 +4,9 @@ import type { Expense, SetCollection } from './types';
 import { binderSlots } from './binderSlots';
 
 export const ALL = 'all';
-export type CopyView = string; // a copy id, or ALL
+/** Spare cards for this set: binder extras + scanned bulk (not a binder copy). */
+export const BULK = 'bulk';
+export type CopyView = string; // a copy id, ALL, or BULK
 
 /**
  * View used whenever a binder is opened.
@@ -15,10 +17,11 @@ export function defaultCopyView(sc: Pick<SetCollection, 'copies'>): CopyView {
 }
 
 /**
- * Keep a mid-visit selection if that copy (or All) still makes sense; otherwise fall back.
+ * Keep a mid-visit selection if that copy (or All / Bulk) still makes sense; otherwise fall back.
  * Callers must initialize with defaultCopyView on open — do not feed a stored pick here to "restore" UI.
  */
 export function resolveCopyView(viewRaw: CopyView, sc: Pick<SetCollection, 'copies'>): CopyView {
+  if (viewRaw === BULK) return BULK;
   if (viewRaw === ALL) return sc.copies.length > 1 ? ALL : sc.copies[0]?.id ?? 'c1';
   if (sc.copies.some((c) => c.id === viewRaw)) return viewRaw;
   return defaultCopyView(sc);
@@ -54,7 +57,8 @@ export function ownedCountFor(sc: SetCollection, slotKey: string) {
 }
 
 export function computeStats(data: SetData, sc: SetCollection, view: CopyView): SetStats {
-  const copies = view === ALL ? sc.copies : sc.copies.filter((c) => c.id === view);
+  // Bulk tab uses the same ownership totals as All copies; spare value is layered in the UI.
+  const copies = view === ALL || view === BULK ? sc.copies : sc.copies.filter((c) => c.id === view);
   const k = copies.length || 1;
   let ownedCount = 0;
   let valueOwned = 0;
@@ -83,7 +87,7 @@ export function computeStats(data: SetData, sc: SetCollection, view: CopyView): 
   }
   const totalCount = slots.length * k;
   // Spare cards are part of what you hold, so they count in the "All copies" value.
-  if (view === ALL) valueOwned += extrasValue;
+  if (view === ALL || view === BULK) valueOwned += extrasValue;
   return {
     ownedCount,
     totalCount,

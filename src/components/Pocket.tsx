@@ -17,14 +17,18 @@ export type PocketMode =
 interface Props {
   slot: Slot;
   mode: PocketMode;
+  /** Binder extras count for this slot. */
   extras?: number;
+  /** Scanned bulk qty for this slot (same set). Combined with extras for the spare badge. */
+  bulkQty?: number;
   onClick: (slot: Slot, origin?: CelebrateOrigin | null) => void;
   onInfo: (slot: Slot) => void;
   /** All-copies view: toggle ownership for one labeled copy without opening the panel. */
   onToggleCopy?: (slot: Slot, copyId: string, origin?: CelebrateOrigin | null) => void;
 }
 
-export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, onInfo, onToggleCopy }: Props) {
+export const Pocket = memo(function Pocket({ slot, mode, extras = 0, bulkQty = 0, onClick, onInfo, onToggleCopy }: Props) {
+  const spare = extras + bulkQty;
   const pending = publicUrl(PENDING_ART);
   const [src, setSrc] = useState(() => publicUrl(slot.image));
   const [imgFailed, setImgFailed] = useState(false);
@@ -100,8 +104,19 @@ export const Pocket = memo(function Pocket({ slot, mode, extras = 0, onClick, on
       <div className="top-tags">
         <span className="marks">
           {mode.kind === 'single' && mode.owned && (!src || imgFailed) && <span className="mark ok" title="You have this card">✓</span>}
-          {extras > 0 && (
-            <span className="mark spare" title={`${extras} extra (spare) ${extras === 1 ? 'copy' : 'copies'}`}>+{extras}</span>
+          {spare > 0 && (
+            <span
+              className="mark spare"
+              title={
+                bulkQty > 0 && extras > 0
+                  ? `${spare} bulk/extra (${extras} binder extra · ${bulkQty} bulk)`
+                  : bulkQty > 0
+                    ? `${bulkQty} in bulk`
+                    : `${extras} bulk/extra (spare) ${extras === 1 ? 'copy' : 'copies'}`
+              }
+            >
+              +{spare}
+            </span>
           )}
         </span>
         {mode.kind === 'single' && mode.owned && mode.condition && mode.condition !== 'NM' && (

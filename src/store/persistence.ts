@@ -1,6 +1,7 @@
 // Where the collection is saved on this device (localStorage, or a per-collection
 // cache key when signed in). Cloud sync lives in `src/cloud/` and swaps adapters via
 // `setAdapter` / `switchCollection` — the store itself stays adapter-agnostic.
+import { normalizeBinderColor } from '../lib/binderColor';
 import { normalizeBulk } from './bulk';
 import { emptyCollection, type CollectionState } from './types';
 
@@ -67,6 +68,7 @@ export function normalize(raw: unknown): CollectionState {
         s.shoppingDismissed && typeof s.shoppingDismissed === 'object'
           ? Object.fromEntries(Object.keys(s.shoppingDismissed).filter(Boolean).map((k) => [k, true as const]))
           : undefined,
+      binderColor: normalizeBinderColor(s.binderColor),
       updatedAt: s.updatedAt ?? Date.now(),
     };
   }

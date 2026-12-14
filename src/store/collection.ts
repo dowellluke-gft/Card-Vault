@@ -421,6 +421,17 @@ export function setBinderOrder(order: BinderOrder) {
   updateSettings({ order });
 }
 
+/** Per-set binder shell color (#rrggbb), or null to restore the default look. */
+export function setBinderColor(setId: string, color: string | null) {
+  updateSet(setId, (sc) => {
+    if (!color) {
+      const { binderColor: _drop, ...rest } = sc;
+      return rest;
+    }
+    return { ...sc, binderColor: color };
+  });
+}
+
 export function replaceCollection(next: CollectionState) {
   update(() => next);
   return flush();

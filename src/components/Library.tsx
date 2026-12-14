@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { refreshCatalog, useCatalog } from '../lib/useCatalog';
 import { rememberedSetIds, subscribeRemembered, useCachedSets } from '../lib/useSetData';
 import { href } from '../lib/router';
 import { money, pct, year } from '../lib/format';
+import { binderAccentStyle } from '../lib/binderColor';
 import { setCollectionOf, startedSetIds, useCollection } from '../store/collection';
 import { ALL, computeStats, sealedStats } from '../store/stats';
 import { useSealedMany } from '../lib/useSealed';
@@ -97,8 +98,14 @@ export function Library() {
               const d = cached[s.id];
               const sc = setCollectionOf(collection, s.id);
               const st = d ? computeStats(d, sc, ALL) : undefined;
+              const accent = binderAccentStyle(sc.binderColor);
               return (
-                <a key={s.id} className="set-tile mine-tile" href={href.set(s.id)}>
+                <a
+                  key={s.id}
+                  className={['set-tile', 'mine-tile', accent ? 'has-binder-color' : ''].filter(Boolean).join(' ')}
+                  href={href.set(s.id)}
+                  style={accent as CSSProperties | undefined}
+                >
                   <SetLogo src={s.logo} name={s.name} />
                   <div className="stats">
                     <div className="set-name">{s.name}</div>

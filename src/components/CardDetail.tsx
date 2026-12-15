@@ -265,7 +265,14 @@ export function CardDetail({
             )}
           </div>
 
-          <YourCardPhoto setId={setId} slotKey={slot.key} cardName={slot.name} />
+          <YourCardPhoto
+            setId={setId}
+            slotKey={slot.key}
+            cardName={slot.name}
+            setName={data.name}
+            localId={slot.localId}
+            variantLabel={slot.variantLabel}
+          />
 
           <h3 className="dh">Your copies — {slot.variantLabel}</h3>
           <CopiesEditor setId={setId} setName={data.name} sc={sc} slot={slot} />

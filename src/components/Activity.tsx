@@ -5,6 +5,8 @@ import { money } from '../lib/format';
 import { SearchIcon } from './Icons';
 import {
   ACTIVITY_FILTER_KINDS,
+  ACTIVITY_KIND_GROUPS,
+  activityGroupOf,
   activityKindLabel,
   pendingPlacements,
   type ActivityEntry,
@@ -36,12 +38,16 @@ const SESSION_KEY = 'cv.activity.filters';
 
 function entryTitle(e: ActivityEntry): string {
   if (e.sealedName) return e.sealedName;
-  if (e.cardName) return `#${e.localId ?? '?'} ${e.cardName}`;
-  return e.slotKey ?? e.kind;
+  if (e.cardName && e.localId) return `#${e.localId} ${e.cardName}`;
+  if (e.cardName) return e.cardName;
+  if (e.slotKey) return e.slotKey;
+  if (e.kind.startsWith('expense_')) return e.note?.split(' · ')[0] || 'Expense';
+  return activityKindLabel(e.kind);
 }
 
-function formatWhen(at: number) {
-  return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+function formatWhen(e: ActivityEntry) {
+  if (e.undated || e.at <= 0) return 'Before tracking began';
+  return new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export function Activity() {
@@ -50,10 +56,12 @@ export function Activity() {
   const log = collection.activity ?? [];
   const pending = pendingPlacements(log);
   const readOnly = isReadOnly();
-  const [filters, setFilters] = useSessionState<ActivityFilterState>(SESSION_KEY, EMPTY_ACTIVITY_FILTERS);
+  const [filtersRaw, setFilters] = useSessionState<ActivityFilterState>(SESSION_KEY, EMPTY_ACTIVITY_FILTERS);
+  // Older sessions may lack newer filter fields (groups / origin).
+  const filters: ActivityFilterState = { ...EMPTY_ACTIVITY_FILTERS, ...filtersRaw };
 
   const setName = (id: string) => catalog?.sets.find((s) => s.id === id)?.name ?? id;
-  const patch = (partial: Partial<ActivityFilterState>) => setFilters((f) => ({ ...f, ...partial }));
+  const patch = (partial: Partial<ActivityFilterState>) => setFilters((f) => ({ ...EMPTY_ACTIVITY_FILTERS, ...f, ...partial }));
 
   const setIds = useMemo(() => {
     const ids = new Set<string>();
@@ -74,22 +82,27 @@ export function Activity() {
   }, [log]);
 
   const kindValues = useMemo(() => ACTIVITY_FILTER_KINDS.map((k) => k.value), []);
+  const groupValues = useMemo(() => ACTIVITY_KIND_GROUPS.map((g) => g.value), []);
 
   const history = useMemo(() => {
     const pendingLatestIds = new Set(pending.map((p) => p.id));
     const needle = filters.q.trim().toLowerCase().replace(/^#/, '');
     const kindsUnrestricted = !filters.kinds.length || isAllSelected(filters.kinds, kindValues);
+    const groupsUnrestricted = !filters.groups.length || isAllSelected(filters.groups, groupValues);
 
     let out = log.filter((e) => {
       if (!matchesMulti(filters.sets, e.setId, setIds)) return false;
       if (!matchesMulti(filters.copies, e.copyName, copyNames)) return false;
       if (!matchesMulti(filters.rarities, e.rarity, rarities)) return false;
+      if (!groupsUnrestricted && !filters.groups.includes(activityGroupOf(e.kind))) return false;
       if (!kindsUnrestricted) {
         const pendingHit = filters.kinds.includes('pending') && pendingLatestIds.has(e.id);
         const kindHit = filters.kinds.includes(e.kind);
         if (!pendingHit && !kindHit) return false;
       }
-      if (!matchesDateRange(e.at, filters.fromDate, filters.toDate)) return false;
+      if (filters.origin === 'live' && e.backfilled) return false;
+      if (filters.origin === 'backfilled' && !e.backfilled) return false;
+      if (!matchesDateRange(e.at, filters.fromDate, filters.toDate, !!e.undated)) return false;
       if (needle) {
         const hay = `${e.cardName ?? ''} ${e.localId ?? ''} ${e.setName} ${e.sealedName ?? ''} ${e.variantLabel ?? ''} ${e.copyName ?? ''} ${activityKindLabel(e.kind)}`.toLowerCase();
         const num = (e.localId ?? '').toLowerCase().replace(/^0+(?=\d)/, '');
@@ -109,15 +122,16 @@ export function Activity() {
         return (b.price ?? 0) - (a.price ?? 0);
       });
     return out;
-  }, [log, pending, filters, setIds, copyNames, rarities, kindValues]);
+  }, [log, pending, filters, setIds, copyNames, rarities, kindValues, groupValues]);
 
   const chips = activityActiveChips(
     filters,
     {
       setName,
       kindLabel: (k) => ACTIVITY_FILTER_KINDS.find((x) => x.value === k)?.label ?? activityKindLabel(k as never),
+      groupLabel: (g) => ACTIVITY_KIND_GROUPS.find((x) => x.value === g)?.label ?? g,
     },
-    { sets: setIds, copies: copyNames, kinds: kindValues, rarities },
+    { sets: setIds, copies: copyNames, kinds: kindValues, groups: groupValues, rarities },
   );
 
   const onPlace = (groupId: string) => {
@@ -139,8 +153,8 @@ export function Activity() {
       <div>
         <h1>Activity</h1>
         <p className="muted">
-          Purchases, binder adds and removals, bulk cards, and sealed product changes will show up here — including reminders of cards still to place in
-          your physical binder.
+          Purchases, binder adds and removals, bulk and extras, sealed products, expenses, conditions, and more will show up here — including reminders of
+          cards still to place in your physical binder. Older collection history is reconstructed once as backfilled events.
         </p>
         <a className="btn primary" href={href.shopping()}>
           Go to shopping list
@@ -180,8 +194,8 @@ export function Activity() {
                     {e.setName} · {e.copyName ?? 'copy'}
                     {e.locationLabel ? ` · ${e.locationLabel}` : ''}
                   </div>
-                  <time className="muted small" dateTime={new Date(e.at).toISOString()}>
-                    {formatWhen(e.at)}
+                  <time className="muted small" dateTime={e.undated || e.at <= 0 ? undefined : new Date(e.at).toISOString()}>
+                    {formatWhen(e)}
                   </time>
                 </div>
                 {!readOnly && (
@@ -248,6 +262,12 @@ export function Activity() {
             onChange={(copies) => patch({ copies })}
           />
           <MultiSelectDimension
+            label="Group"
+            options={ACTIVITY_KIND_GROUPS.map((g) => ({ value: g.value, label: g.label }))}
+            selected={filters.groups}
+            onChange={(groups) => patch({ groups })}
+          />
+          <MultiSelectDimension
             label="Type"
             options={ACTIVITY_FILTER_KINDS.map((k) => ({ value: k.value, label: k.label }))}
             selected={filters.kinds}
@@ -259,6 +279,19 @@ export function Activity() {
             selected={filters.rarities}
             onChange={(rarities) => patch({ rarities })}
           />
+          <label className="row small" style={{ gap: 6 }}>
+            Origin
+            <select
+              className="select"
+              value={filters.origin}
+              onChange={(e) => patch({ origin: e.target.value })}
+              aria-label="Filter live or backfilled activity"
+            >
+              <option value="">Live + backfilled</option>
+              <option value="live">Live only</option>
+              <option value="backfilled">Backfilled only</option>
+            </select>
+          </label>
           <div className="filter-dates">
             <label className="row small" style={{ gap: 6 }}>
               From
@@ -279,6 +312,7 @@ export function Activity() {
               <div className="activity-item-body">
                 <div>
                   <span className="pill">{activityKindLabel(e.kind)}</span>{' '}
+                  {e.backfilled && <span className="pill">Backfilled</span>}{' '}
                   <b>{entryTitle(e)}</b>
                   {e.variantLabel && <span className="muted"> · {e.variantLabel}</span>}
                   {e.price != null && <span className="muted"> · {money(e.price)}</span>}
@@ -289,8 +323,8 @@ export function Activity() {
                   {e.locationLabel ? ` · ${e.locationLabel}` : ''}
                   {e.note ? ` · ${e.note}` : ''}
                 </div>
-                <time className="muted small" dateTime={new Date(e.at).toISOString()}>
-                  {formatWhen(e.at)}
+                <time className="muted small" dateTime={e.undated || e.at <= 0 ? undefined : new Date(e.at).toISOString()}>
+                  {formatWhen(e)}
                 </time>
               </div>
               {!readOnly && (e.kind === 'purchase' || e.kind === 'unplaced') && pending.some((p) => p.groupId === e.groupId && p.id === e.id) && (

@@ -24,7 +24,9 @@ import {
   latestByGroup,
   type ActivityCardMeta,
   type ActivityEntry,
+  type ActivityKind,
 } from './activity';
+import { applyActivityBackfill } from './activityBackfill';
 import { firstAvailableCopy } from './purchase';
 
 /** Every owned card has a condition; new ones start as Near Mint. */
@@ -91,7 +93,8 @@ export function isReadOnly() {
 
 /** A newer version arrived from another device: show it, save it locally, but don't send it back. */
 export function applyRemote(next: CollectionState) {
-  state = next;
+  const filled = applyActivityBackfill(next);
+  state = filled;
   emit();
   scheduleSave();
 }
@@ -100,9 +103,10 @@ export function applyRemote(next: CollectionState) {
 export async function switchCollection(a: PersistenceAdapter, initial?: CollectionState) {
   await flush();
   adapter = a;
-  state = initial ?? (await a.load()) ?? emptyCollection();
+  const loaded = initial ?? (await a.load()) ?? emptyCollection();
+  state = applyActivityBackfill(loaded);
   emit();
-  if (initial) scheduleSave();
+  scheduleSave();
 }
 
 function update(fn: (draft: CollectionState) => CollectionState) {
@@ -119,9 +123,12 @@ function update(fn: (draft: CollectionState) => CollectionState) {
 export async function initCollection(a?: PersistenceAdapter) {
   if (a) adapter = a;
   const loaded = await adapter.load();
-  state = loaded ?? emptyCollection();
+  const base = loaded ?? emptyCollection();
+  const filled = applyActivityBackfill(base);
+  state = filled;
   ready = true;
   emit();
+  if (filled !== base) scheduleSave();
 }
 
 export function setAdapter(a: PersistenceAdapter) {
@@ -177,21 +184,68 @@ function nextCopyId(copies: CopyInfo[]) {
 }
 
 export function addCopy(setId: string) {
-  updateSet(setId, (sc) => {
-    if (sc.copies.length >= MAX_COPIES) return sc;
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const sc = setCollectionOf(s, setId);
+    if (sc.copies.length >= MAX_COPIES) return s;
     const names = new Set(sc.copies.map((c) => c.name));
     let n = sc.copies.length + 1;
     while (names.has(`Copy ${n}`)) n++;
-    return { ...sc, copies: [...sc.copies, { id: nextCopyId(sc.copies), name: `Copy ${n}` }] };
+    const copy = { id: nextCopyId(sc.copies), name: `Copy ${n}` };
+    const id = uid();
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind: 'copy_added',
+      setId,
+      setName: setId,
+      copyId: copy.id,
+      copyName: copy.name,
+      note: `Added ${copy.name}`,
+    };
+    return {
+      ...s,
+      sets: { ...s.sets, [setId]: { ...sc, copies: [...sc.copies, copy], updatedAt: Date.now() } },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
   });
 }
 
 export function removeCopy(setId: string, copyId: string) {
-  updateSet(setId, (sc) => {
-    if (sc.copies.length <= 1) return sc;
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const sc = setCollectionOf(s, setId);
+    if (sc.copies.length <= 1) return s;
+    const copyName = sc.copies.find((c) => c.id === copyId)?.name;
     const owned = { ...sc.owned };
     delete owned[copyId];
-    return { ...sc, copies: sc.copies.filter((c) => c.id !== copyId), owned };
+    const id = uid();
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind: 'copy_removed',
+      setId,
+      setName: setId,
+      copyId,
+      copyName,
+      note: copyName ? `Removed ${copyName}` : 'Removed a copy',
+    };
+    return {
+      ...s,
+      sets: {
+        ...s.sets,
+        [setId]: { ...sc, copies: sc.copies.filter((c) => c.id !== copyId), owned, updatedAt: Date.now() },
+      },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
   });
 }
 
@@ -320,11 +374,43 @@ export function toggleOwned(setId: string, copyId: string, slotKey: string, meta
   setOwned(setId, copyId, slotKey, !isOwned(setCollectionOf(state, setId), copyId, slotKey), meta);
 }
 
-export function setCondition(setId: string, copyId: string, slotKey: string, c: Condition | undefined) {
-  updateSet(setId, (sc) => {
-    const copy = { ...(sc.owned[copyId] ?? {}) };
-    copy[slotKey] = { ...(copy[slotKey] ?? {}), c: c ?? DEFAULT_CONDITION };
-    return { ...sc, owned: { ...sc.owned, [copyId]: copy } };
+export function setCondition(setId: string, copyId: string, slotKey: string, c: Condition | undefined, meta?: ActivityCardMeta) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const cur = setCollectionOf(s, setId);
+    const prev = cur.owned[copyId]?.[slotKey]?.c ?? DEFAULT_CONDITION;
+    const next = c ?? DEFAULT_CONDITION;
+    if (prev === next && cur.owned[copyId]?.[slotKey]) {
+      return s;
+    }
+    const copy = { ...(cur.owned[copyId] ?? {}) };
+    copy[slotKey] = { ...(copy[slotKey] ?? {}), c: next };
+    const id = uid();
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind: 'condition_set',
+      setId,
+      setName: meta?.setName ?? setId,
+      slotKey,
+      cardName: meta?.cardName,
+      localId: meta?.localId,
+      variantLabel: meta?.variantLabel,
+      rarity: meta?.rarity,
+      price: meta?.price,
+      copyId,
+      copyName: cur.copies.find((x) => x.id === copyId)?.name,
+      note: prev === next ? `Condition ${next}` : `Condition ${prev} → ${next}`,
+    };
+    return {
+      ...s,
+      sets: { ...s.sets, [setId]: { ...cur, owned: { ...cur.owned, [copyId]: copy }, updatedAt: Date.now() } },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
   });
 }
 
@@ -379,14 +465,81 @@ export function applyExtraToCopy(setId: string, slotKey: string, copyId: string,
 // ---------- Expenses ----------
 
 export function addExpense(e: Omit<Expense, 'id'>) {
-  update((s) => ({ ...s, expenses: [...s.expenses, { ...e, id: uid() }] }));
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const row = { ...e, id: uid() };
+    const id = uid();
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind: 'expense_added',
+      setId: row.setId ?? '',
+      setName: row.setId ?? 'General',
+      price: row.amount,
+      note: row.note ? `${row.date} · ${row.note}` : row.date,
+    };
+    return { ...s, expenses: [...s.expenses, row], activity: reduceActivity(s.activity ?? [], { type: 'append', entry }) };
+  });
 }
 export function updateExpense(id: string, patch: Partial<Omit<Expense, 'id'>>) {
-  update((s) => ({ ...s, expenses: s.expenses.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const prev = s.expenses.find((e) => e.id === id);
+    if (!prev) return s;
+    const row = { ...prev, ...patch };
+    const eid = uid();
+    const entry: ActivityEntry = {
+      id: eid,
+      groupId: eid,
+      at: Date.now(),
+      kind: 'expense_updated',
+      setId: row.setId ?? '',
+      setName: row.setId ?? 'General',
+      price: row.amount,
+      note: row.note ? `${row.date} · ${row.note}` : row.date,
+    };
+    return {
+      ...s,
+      expenses: s.expenses.map((e) => (e.id === id ? row : e)),
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
+  });
 }
 export function deleteExpense(id: string) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
   // Remember the deletion so a sync from another device can't bring it back.
-  update((s) => ({ ...s, expenses: s.expenses.filter((e) => e.id !== id), deletedExpenseIds: [...(s.deletedExpenseIds ?? []), id] }));
+  update((s) => {
+    const prev = s.expenses.find((e) => e.id === id);
+    const eid = uid();
+    const entry: ActivityEntry | null = prev
+      ? {
+          id: eid,
+          groupId: eid,
+          at: Date.now(),
+          kind: 'expense_removed',
+          setId: prev.setId ?? '',
+          setName: prev.setId ?? 'General',
+          price: prev.amount,
+          note: prev.note ? `Removed · ${prev.note}` : 'Removed expense',
+        }
+      : null;
+    return {
+      ...s,
+      expenses: s.expenses.filter((e) => e.id !== id),
+      deletedExpenseIds: [...(s.deletedExpenseIds ?? []), id],
+      activity: entry ? reduceActivity(s.activity ?? [], { type: 'append', entry }) : s.activity,
+    };
+  });
 }
 
 // ---------- Value history ----------
@@ -432,8 +585,24 @@ export function setBinderColor(setId: string, color: string | null) {
   });
 }
 
-export function replaceCollection(next: CollectionState) {
-  update(() => next);
+export function replaceCollection(next: CollectionState, meta?: { note?: string }) {
+  update(() => {
+    const filled = applyActivityBackfill(next);
+    const id = uid();
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind: 'backup_merged',
+      setId: '',
+      setName: 'Collection',
+      note: meta?.note ?? 'Imported or replaced collection from backup',
+    };
+    return {
+      ...filled,
+      activity: reduceActivity(filled.activity ?? [], { type: 'append', entry }),
+    };
+  });
   return flush();
 }
 
@@ -447,21 +616,69 @@ export function startedSetIds(s: CollectionState): string[] {
 // ---------- Cards you add to a binder (promos from other sets, hand-entered cards) ----------
 
 export function addCardsToSet(setId: string, slots: Slot[]) {
-  updateSet(setId, (sc) => {
-    const keys = new Set(slots.map((s) => s.key));
-    return { ...sc, added: [...(sc.added ?? []).filter((s) => !keys.has(s.key)), ...slots] };
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  if (!slots.length) return;
+  update((s) => {
+    const sc = setCollectionOf(s, setId);
+    const keys = new Set(slots.map((x) => x.key));
+    const next = { ...sc, added: [...(sc.added ?? []).filter((x) => !keys.has(x.key)), ...slots], updatedAt: Date.now() };
+    const id = uid();
+    const names = [...new Set(slots.map((x) => x.name))].slice(0, 3).join(', ');
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind: 'cards_added',
+      setId,
+      setName: setId,
+      cardName: names || undefined,
+      note: `Added ${slots.length} slot${slots.length === 1 ? '' : 's'} to binder`,
+    };
+    return {
+      ...s,
+      sets: { ...s.sets, [setId]: next },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
   });
 }
 
 /** Removes every variant of an added card, and its owned marks / extras. */
 export function removeAddedCard(setId: string, cardId: string) {
-  updateSet(setId, (sc) => {
-    const gone = new Set((sc.added ?? []).filter((s) => s.cardId === cardId).map((s) => s.key));
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const sc = setCollectionOf(s, setId);
+    const goneSlots = (sc.added ?? []).filter((x) => x.cardId === cardId);
+    if (!goneSlots.length) return s;
+    const gone = new Set(goneSlots.map((x) => x.key));
     const owned = Object.fromEntries(
       Object.entries(sc.owned).map(([cid, m]) => [cid, Object.fromEntries(Object.entries(m).filter(([k]) => !gone.has(k)))]),
     );
     const extras = Object.fromEntries(Object.entries(sc.extras).filter(([k]) => !gone.has(k)));
-    return { ...sc, added: (sc.added ?? []).filter((s) => s.cardId !== cardId), owned, extras };
+    const id = uid();
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind: 'cards_removed',
+      setId,
+      setName: setId,
+      cardName: goneSlots[0]?.name,
+      note: `Removed added card${goneSlots[0]?.name ? ` · ${goneSlots[0].name}` : ''}`,
+    };
+    return {
+      ...s,
+      sets: {
+        ...s.sets,
+        [setId]: { ...sc, added: (sc.added ?? []).filter((x) => x.cardId !== cardId), owned, extras, updatedAt: Date.now() },
+      },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
   });
 }
 
@@ -865,8 +1082,71 @@ export function undoMarkPlaced(groupId: string): boolean {
 }
 
 /** Hide a slot from the shopping list without changing ownership (all-copies-owned dismiss). */
-export function dismissShoppingSlot(setId: string, slotKey: string) {
-  updateSet(setId, (sc) => ({ ...sc, shoppingDismissed: { ...(sc.shoppingDismissed ?? {}), [slotKey]: true } }));
+export function dismissShoppingSlot(setId: string, slotKey: string, meta?: ActivityCardMeta) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const sc = setCollectionOf(s, setId);
+    if (sc.shoppingDismissed?.[slotKey]) return s;
+    const id = uid();
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind: 'shopping_dismissed',
+      setId,
+      setName: meta?.setName ?? setId,
+      slotKey,
+      cardName: meta?.cardName,
+      localId: meta?.localId,
+      variantLabel: meta?.variantLabel,
+      rarity: meta?.rarity,
+      price: meta?.price,
+      note: 'Hidden from shopping list',
+    };
+    return {
+      ...s,
+      sets: {
+        ...s.sets,
+        [setId]: {
+          ...sc,
+          shoppingDismissed: { ...(sc.shoppingDismissed ?? {}), [slotKey]: true },
+          updatedAt: Date.now(),
+        },
+      },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
+  });
+}
+
+/** Log a physical-card photo change (photo itself stays on-device). */
+export function logPhotoActivity(
+  kind: Extract<ActivityKind, 'photo_saved' | 'photo_removed'>,
+  info: { setId: string; slotKey: string; setName?: string; cardName?: string; localId?: string; variantLabel?: string },
+) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const id = uid();
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind,
+      setId: info.setId,
+      setName: info.setName ?? info.setId,
+      slotKey: info.slotKey,
+      cardName: info.cardName,
+      localId: info.localId,
+      variantLabel: info.variantLabel,
+      note: kind === 'photo_saved' ? 'Photo saved on this device' : 'Photo removed from this device',
+    };
+    return { ...s, activity: reduceActivity(s.activity ?? [], { type: 'append', entry }) };
+  });
 }
 
 // ---------- Bulk (spares that are not filling a binder copy) ----------

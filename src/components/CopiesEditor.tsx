@@ -47,7 +47,7 @@ export function CopiesEditor({ setId, setName, sc, slot }: { setId: string; setN
               aria-label={`Condition in ${c.name}`}
               disabled={!entry}
               value={entry?.c ?? 'NM'}
-              onChange={(e) => setCondition(setId, c.id, slot.key, (e.target.value || undefined) as Condition | undefined)}
+              onChange={(e) => setCondition(setId, c.id, slot.key, (e.target.value || undefined) as Condition | undefined, meta)}
             >
               {CONDITIONS.map((k) => (
                 <option key={k} value={k}>{k} – {CONDITION_NAMES[k]}</option>

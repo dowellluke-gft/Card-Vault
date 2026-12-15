@@ -20,7 +20,19 @@ export type ActivityKind =
   | 'bulk_removed'
   | 'extras_added'
   | 'extras_updated'
-  | 'extras_removed';
+  | 'extras_removed'
+  | 'condition_set'
+  | 'expense_added'
+  | 'expense_updated'
+  | 'expense_removed'
+  | 'shopping_dismissed'
+  | 'cards_added'
+  | 'cards_removed'
+  | 'copy_added'
+  | 'copy_removed'
+  | 'photo_saved'
+  | 'photo_removed'
+  | 'backup_merged';
 
 export interface ActivityEntry {
   id: string;
@@ -49,6 +61,31 @@ export interface ActivityEntry {
   sealedPrevQty?: number;
   /** Short human note (e.g. price change). */
   note?: string;
+  /** Reconstructed from existing data (inception backfill). */
+  backfilled?: boolean;
+  /** No trustworthy timestamp — UI shows "Before tracking began". */
+  undated?: boolean;
+}
+
+/** Coarse groups for the Activity filter (OR within a group). */
+export const ACTIVITY_KIND_GROUPS: { value: string; label: string; kinds: ActivityKind[] }[] = [
+  { value: 'binder', label: 'Binder', kinds: ['added', 'removed', 'condition_set', 'cards_added', 'cards_removed', 'copy_added', 'copy_removed'] },
+  { value: 'purchases', label: 'Purchases', kinds: ['purchase', 'placed', 'unplaced', 'undone'] },
+  {
+    value: 'spares',
+    label: 'Bulk / extras',
+    kinds: ['bulk_added', 'bulk_updated', 'bulk_removed', 'extras_added', 'extras_updated', 'extras_removed'],
+  },
+  { value: 'sealed', label: 'Sealed', kinds: ['sealed_added', 'sealed_updated', 'sealed_removed'] },
+  { value: 'prices', label: 'Prices', kinds: ['price_set', 'price_cleared'] },
+  { value: 'expenses', label: 'Expenses', kinds: ['expense_added', 'expense_updated', 'expense_removed'] },
+  { value: 'photos', label: 'Photos', kinds: ['photo_saved', 'photo_removed'] },
+  { value: 'other', label: 'Other', kinds: ['shopping_dismissed', 'backup_merged'] },
+];
+
+export function activityGroupOf(kind: ActivityKind): string {
+  for (const g of ACTIVITY_KIND_GROUPS) if (g.kinds.includes(kind)) return g.value;
+  return 'other';
 }
 
 /** Optional card details supplied by UI when logging ownership changes. */
@@ -177,6 +214,30 @@ export function activityKindLabel(kind: ActivityKind): string {
       return 'Extras updated';
     case 'extras_removed':
       return 'Extras removed';
+    case 'condition_set':
+      return 'Condition set';
+    case 'expense_added':
+      return 'Expense added';
+    case 'expense_updated':
+      return 'Expense updated';
+    case 'expense_removed':
+      return 'Expense removed';
+    case 'shopping_dismissed':
+      return 'Hidden from shopping';
+    case 'cards_added':
+      return 'Cards added to set';
+    case 'cards_removed':
+      return 'Added card removed';
+    case 'copy_added':
+      return 'Copy added';
+    case 'copy_removed':
+      return 'Copy removed';
+    case 'photo_saved':
+      return 'Photo saved';
+    case 'photo_removed':
+      return 'Photo removed';
+    case 'backup_merged':
+      return 'Backup imported';
   }
 }
 
@@ -188,6 +249,7 @@ export const ACTIVITY_FILTER_KINDS: { value: ActivityKind | 'pending'; label: st
   { value: 'placed', label: 'Placed' },
   { value: 'unplaced', label: 'Unplaced' },
   { value: 'undone', label: 'Purchase undone' },
+  { value: 'condition_set', label: 'Condition set' },
   { value: 'sealed_added', label: 'Sealed added' },
   { value: 'sealed_updated', label: 'Sealed updated' },
   { value: 'sealed_removed', label: 'Sealed removed' },
@@ -199,5 +261,16 @@ export const ACTIVITY_FILTER_KINDS: { value: ActivityKind | 'pending'; label: st
   { value: 'extras_added', label: 'Extras added' },
   { value: 'extras_updated', label: 'Extras updated' },
   { value: 'extras_removed', label: 'Extras removed' },
+  { value: 'expense_added', label: 'Expense added' },
+  { value: 'expense_updated', label: 'Expense updated' },
+  { value: 'expense_removed', label: 'Expense removed' },
+  { value: 'shopping_dismissed', label: 'Hidden from shopping' },
+  { value: 'cards_added', label: 'Cards added to set' },
+  { value: 'cards_removed', label: 'Added card removed' },
+  { value: 'copy_added', label: 'Copy added' },
+  { value: 'copy_removed', label: 'Copy removed' },
+  { value: 'photo_saved', label: 'Photo saved' },
+  { value: 'photo_removed', label: 'Photo removed' },
+  { value: 'backup_merged', label: 'Backup imported' },
   { value: 'pending', label: 'Pending to place' },
 ];

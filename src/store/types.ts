@@ -121,6 +121,12 @@ export interface CollectionState {
   bulk?: BulkEntry[];
   /** Bulk rows removed, so another device does not put them back. */
   deletedBulkIds?: string[];
+  /**
+   * When this device last ran the idempotent activity backfill (epoch ms).
+   * Additive optional field — schema stays 1. Other devices still safe: backfill
+   * ids are deterministic (`bf:…`) so merge unions without duplicates.
+   */
+  activityBackfilledAt?: number;
   updatedAt: number;
 }
 

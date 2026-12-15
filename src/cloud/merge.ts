@@ -32,6 +32,9 @@ export function mergeForSync(local: CollectionState, remote: CollectionState): C
 
   const newer = (local.updatedAt ?? 0) >= (remote.updatedAt ?? 0) ? local : remote;
   const bulk = mergeBulkLists(local.bulk, remote.bulk, local.deletedBulkIds, remote.deletedBulkIds);
+  const backfillAts = [local.activityBackfilledAt, remote.activityBackfilledAt].filter(
+    (n): n is number => typeof n === 'number',
+  );
   return {
     schema: 1,
     sets,
@@ -42,6 +45,7 @@ export function mergeForSync(local: CollectionState, remote: CollectionState): C
     activity: [...activity.values()].sort((a, b) => a.at - b.at).slice(-2000),
     bulk: bulk.bulk,
     deletedBulkIds: bulk.deletedBulkIds,
+    activityBackfilledAt: backfillAts.length ? Math.max(...backfillAts) : undefined,
     updatedAt: Math.max(local.updatedAt ?? 0, remote.updatedAt ?? 0),
   };
 }

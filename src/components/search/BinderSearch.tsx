@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Slot } from '../../data/types';
 import type { SetCollection } from '../../store/types';
-import { ALL, ownedCountFor, type CopyView } from '../../store/stats';
+import { ALL, BULK, ownedCountFor, type CopyView } from '../../store/stats';
 import { rankCards, type RankedHit, type SearchableCard } from '../../lib/search';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { binderLocation } from '../../store/binderLocation';
@@ -22,6 +22,11 @@ function copyStatus(
   slotKey: string,
   view: CopyView,
 ): { label: string; kind: 'owned' | 'missing' | 'partial' } {
+  if (view === BULK) {
+    const extras = sc.extras[slotKey] ?? 0;
+    if (extras > 0) return { label: `${extras} extra`, kind: 'owned' };
+    return { label: 'Bulk / extra', kind: 'partial' };
+  }
   if (view === ALL) {
     const have = ownedCountFor(sc, slotKey);
     const total = sc.copies.length;

@@ -58,18 +58,18 @@ export function CopiesEditor({ setId, setName, sc, slot }: { setId: string; setN
       })}
       <div className="check-row" style={{ background: '#faf9f6' }}>
         <label htmlFor="extras" style={{ flex: 1 }}>
-          Extras <span className="muted small">(spare cards beyond your copies)</span>
+          Bulk / extras <span className="muted small">(spare binder copies beyond the ones above)</span>
         </label>
-        <button className="btn small" aria-label="One fewer extra" onClick={() => setExtras(setId, slot.key, extras - 1)} disabled={!extras}>−</button>
+        <button className="btn small" aria-label="One fewer extra" onClick={() => setExtras(setId, slot.key, extras - 1, meta)} disabled={!extras}>−</button>
         <input
           id="extras"
           className="input"
           style={{ width: 56, textAlign: 'center' }}
           inputMode="numeric"
           value={extras}
-          onChange={(e) => setExtras(setId, slot.key, Number(e.target.value.replace(/\D/g, '')))}
+          onChange={(e) => setExtras(setId, slot.key, Number(e.target.value.replace(/\D/g, '')), meta)}
         />
-        <button className="btn small" aria-label="One more extra" onClick={() => setExtras(setId, slot.key, extras + 1)}>+</button>
+        <button className="btn small" aria-label="One more extra" onClick={() => setExtras(setId, slot.key, extras + 1, meta)}>+</button>
       </div>
       {extras > 0 && missingIn.length > 0 && (
         <div className="suggest">

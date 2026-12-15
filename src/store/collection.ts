@@ -328,13 +328,43 @@ export function setCondition(setId: string, copyId: string, slotKey: string, c: 
   });
 }
 
-export function setExtras(setId: string, slotKey: string, n: number) {
-  updateSet(setId, (sc) => {
-    const extras = { ...sc.extras };
+export function setExtras(setId: string, slotKey: string, n: number, meta?: ActivityCardMeta) {
+  if (readOnly) {
+    readOnlyNotice?.();
+    return;
+  }
+  update((s) => {
+    const cur = setCollectionOf(s, setId);
+    const prev = cur.extras[slotKey] ?? 0;
     const v = Math.max(0, Math.min(999, Math.round(n || 0)));
+    if (v === prev) return s;
+    const extras = { ...cur.extras };
     if (v) extras[slotKey] = v;
     else delete extras[slotKey];
-    return { ...sc, extras };
+    const id = uid();
+    const kind = prev === 0 ? 'extras_added' : v === 0 ? 'extras_removed' : 'extras_updated';
+    const note =
+      prev === 0 ? `Extras set to ${v}` : v === 0 ? `Removed extras (was ${prev})` : `Extras ${prev} → ${v}`;
+    const entry: ActivityEntry = {
+      id,
+      groupId: id,
+      at: Date.now(),
+      kind,
+      setId,
+      setName: meta?.setName ?? setId,
+      slotKey,
+      cardName: meta?.cardName,
+      localId: meta?.localId,
+      variantLabel: meta?.variantLabel,
+      rarity: meta?.rarity,
+      price: meta?.price,
+      note,
+    };
+    return {
+      ...s,
+      sets: { ...s.sets, [setId]: { ...cur, extras, updatedAt: Date.now() } },
+      activity: reduceActivity(s.activity ?? [], { type: 'append', entry }),
+    };
   });
 }
 
@@ -342,7 +372,7 @@ export function setExtras(setId: string, slotKey: string, n: number) {
 export function applyExtraToCopy(setId: string, slotKey: string, copyId: string, meta?: ActivityCardMeta) {
   const sc = setCollectionOf(state, setId);
   if (!(sc.extras[slotKey] > 0) || isOwned(sc, copyId, slotKey)) return;
-  setExtras(setId, slotKey, sc.extras[slotKey] - 1);
+  setExtras(setId, slotKey, sc.extras[slotKey] - 1, meta);
   setOwned(setId, copyId, slotKey, true, meta);
 }
 

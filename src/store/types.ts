@@ -52,6 +52,11 @@ export interface SetCollection {
    * the list naturally — no flag needed for a normal purchase.
    */
   shoppingDismissed?: Record<string, true>;
+  /**
+   * Optional binder shell color for this set (#rrggbb). Additive — older clients ignore it;
+   * unset keeps the default navy leather look.
+   */
+  binderColor?: string;
   updatedAt: number;
 }
 

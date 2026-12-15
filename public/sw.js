@@ -3,9 +3,9 @@
  * Leaves updateCheck.ts (fetch index.html?v=… with cache:'no-store') working. */
 
 // Bump these when the install shell or caching policy changes so activate drops old caches.
-// v9: binder Bulk tab + All-copies bulk/extras presentation.
-const SHELL = 'card-vault-shell-v9';
-const ASSETS = 'card-vault-assets-v9';
+// v10: per-set binder color picker (shell/accent CSS) on top of Bulk tab v9.
+const SHELL = 'card-vault-shell-v10';
+const ASSETS = 'card-vault-assets-v10';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -149,6 +149,10 @@ h2 { font-size: 18px; }
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); transition: transform .12s, box-shadow .12s, border-color .12s;
 }
 .set-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: #d2cdc2; }
+.set-tile.has-binder-color {
+  border-left: 4px solid var(--binder-accent, var(--brand));
+  padding-left: 10px;
+}
 .set-logo { height: 54px; display: flex; align-items: center; justify-content: center; }
 .set-logo img { max-height: 54px; max-width: 100%; object-fit: contain; }
 .set-logo .fallback { font-weight: 800; font-size: 13px; color: var(--ink-3); text-align: center; padding: 0 6px; }
@@ -163,8 +167,14 @@ h2 { font-size: 18px; }
 
 /* ---------- Binder header & toolbar ---------- */
 .binder-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.binder-head.has-binder-color {
+  border-left: 4px solid var(--binder-accent, var(--binder));
+  padding-left: 10px;
+  margin-left: -2px;
+}
 .binder-head .set-logo { height: 46px; width: 110px; }
 .binder-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.binder-head-actions { align-items: center; }
 .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 10px; margin: 12px 0; }
 .toolbar .select { max-width: 190px; }
 @media (max-width: 760px) {
@@ -179,12 +189,38 @@ h2 { font-size: 18px; }
 .binder-wrap {
   --pocket-gap: 4px;
   --page-pad: 6px;
+  --binder-ink: #d4d9e4;
+  --binder-ink-muted: #c5cbd8;
   background: var(--binder); border-radius: 14px; padding: 10px;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.04), 0 10px 30px rgba(10,15,30,.25); position: relative;
+  color: var(--binder-ink);
 }
 .binder-wrap::before { /* subtle leather grain */
   content: ''; position: absolute; inset: 0; border-radius: 14px; pointer-events: none;
   background: radial-gradient(circle at 20% 10%, rgba(255,255,255,.05), transparent 40%), radial-gradient(circle at 80% 90%, rgba(255,255,255,.04), transparent 40%);
+}
+/* Per-set tint: shell/cover/pager use --binder*; page sheets stay light for pocket contrast. */
+.binder-wrap.tinted .page.inside-cover {
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255,255,255,.08), transparent 50%),
+    linear-gradient(160deg, var(--binder-cover-from, var(--binder)), var(--binder-cover-to, var(--binder)));
+}
+.binder-wrap.tinted .cover-inner { color: var(--binder-ink-muted); }
+.binder-wrap.tinted .cover-title { color: var(--binder-ink); }
+.binder-wrap.tinted .cover-sub { color: var(--binder-ink-muted); }
+.binder-wrap.tinted .cover-inner .set-logo .fallback { color: var(--binder-ink); }
+.binder-wrap.binder-tone-light {
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.08), 0 10px 30px rgba(10,15,30,.18);
+}
+.binder-wrap.binder-tone-light::before {
+  background: radial-gradient(circle at 20% 10%, rgba(255,255,255,.35), transparent 40%), radial-gradient(circle at 80% 90%, rgba(0,0,0,.04), transparent 40%);
+}
+.binder-wrap.binder-tone-light .pager .btn {
+  background: rgba(0,0,0,.06); border-color: rgba(0,0,0,.14); color: var(--binder-ink);
+}
+.binder-wrap.binder-tone-light .pager .btn:hover { background: rgba(0,0,0,.1); }
+.binder-wrap.binder-tone-light .pager .select {
+  background: rgba(0,0,0,.06); border-color: rgba(0,0,0,.14); color: var(--binder-ink);
 }
 /* Column sizes are set inline from BinderSpread so the spread stays content-sized and centered. */
 .spread { display: grid; grid-template-columns: 1fr 18px 1fr; align-items: stretch; position: relative; justify-content: center; width: 100%; }
@@ -208,11 +244,11 @@ h2 { font-size: 18px; }
 .page-num { font-size: 11.5px; color: #7d8494; text-align: center; font-weight: 600; letter-spacing: .3px; }
 .page.blank .page-grid { opacity: .6; }
 
-.pager { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; color: #d4d9e4; flex-wrap: wrap; }
-.pager .btn { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.14); color: #fff; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; color: var(--binder-ink, #d4d9e4); flex-wrap: wrap; }
+.pager .btn { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.14); color: var(--binder-ink, #fff); }
 .pager .btn:hover { background: rgba(255,255,255,.16); }
 .pager .btn:disabled { opacity: .35; }
-.pager .select { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.14); color: #fff; }
+.pager .select { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.14); color: var(--binder-ink, #fff); }
 .pager .select option { color: #000; }
 .page-turn-l { animation: turnL .28s ease-out; }
 .page-turn-r { animation: turnR .28s ease-out; }
@@ -484,7 +520,7 @@ h2 { font-size: 18px; }
 
 .popover { position: absolute; z-index: 40; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.18); padding: 14px; min-width: 280px; }
 
-.empty-state { text-align: center; padding: 40px 16px; color: #c5cbd8; }
+.empty-state { text-align: center; padding: 40px 16px; color: var(--binder-ink-muted, #c5cbd8); }
 
 .footer {
   text-align: center;
@@ -569,6 +605,34 @@ h2 { font-size: 18px; }
   .table td, .table th { padding: 4px 6px; }
   a { color: inherit; text-decoration: none; }
 }
+
+/* ---------- Binder color picker ---------- */
+.binder-color-btn { display: inline-flex; align-items: center; gap: 7px; }
+.binder-color-swatch {
+  width: 14px; height: 14px; border-radius: 4px; flex: none;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.25), 0 0 0 1px rgba(255,255,255,.35);
+  background: var(--binder);
+}
+.binder-color-swatch.lg { width: 22px; height: 22px; border-radius: 6px; }
+.binder-color-swatch.is-default {
+  background:
+    linear-gradient(135deg, #20283a 50%, #fff 50%);
+}
+.binder-color-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px;
+}
+.binder-color-option {
+  display: flex; align-items: center; gap: 8px; text-align: left;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); cursor: pointer; font-size: 13px; font-weight: 600;
+}
+.binder-color-option:hover { border-color: #c9c4b8; background: var(--surface-2); }
+.binder-color-option.on { border-color: var(--brand-2); box-shadow: 0 0 0 2px rgba(47, 63, 102, .18); }
+.binder-color-input {
+  width: 42px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); cursor: pointer;
+}
+.mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
 /* ---------- Inside cover (opposite page 1, like a real binder) ---------- */
 .page.inside-cover {

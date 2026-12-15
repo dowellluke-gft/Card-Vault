@@ -88,6 +88,9 @@ interface Props {
   onFocusApplied?: (slotKey: string) => void;
   /** Slot key to ring-highlight after a search jump. */
   highlightSlotKey?: string | null;
+  /** Optional CSS vars / tone class for a per-set binder shell color. */
+  shellStyle?: CSSProperties;
+  shellClassName?: string;
 }
 
 /**
@@ -105,6 +108,8 @@ export function BinderSpread({
   focusSlotKey,
   onFocusApplied,
   highlightSlotKey,
+  shellStyle,
+  shellClassName,
 }: Props) {
   const { cols, rows } = DIMS[layout];
   const perPage = cols * rows;
@@ -266,6 +271,7 @@ export function BinderSpread({
     ['--pocket-gap' as string]: `${gap}px`,
     ['--page-pad' as string]: `${pagePad}px`,
     ['--pocket-w' as string]: `${pocketW}px`,
+    ...shellStyle,
   };
   const spreadClass = [
     'spread',
@@ -287,7 +293,7 @@ export function BinderSpread({
   };
   return (
     <div
-      className="binder-wrap"
+      className={['binder-wrap', shellClassName].filter(Boolean).join(' ')}
       style={wrapStyle}
       onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
       onTouchEnd={(e) => {

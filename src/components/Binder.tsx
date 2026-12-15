@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useCatalog } from '../lib/useCatalog';
 import { useSetData } from '../lib/useSetData';
 import { href } from '../lib/router';
@@ -32,12 +32,14 @@ import { BinderSpread } from './BinderSpread';
 import { CollectionList, CollectionListRow } from './CollectionList';
 import { Pocket } from './Pocket';
 import { CopySwitcher, ManageCopies } from './CopyControls';
+import { BinderColorPicker } from './BinderColorPicker';
 import { CopiesEditor } from './CopiesEditor';
 import { SetBulkPanel } from './SetBulkPanel';
 import { CardDetail } from './CardDetail';
 import { Modal } from './Modal';
 import { SummaryBar } from './SummaryBar';
 import { BinderSearch } from './search/BinderSearch';
+import { binderAccentStyle, binderShellVars } from '../lib/binderColor';
 
 type Show = 'all' | 'have' | 'missing';
 type Sort = 'set' | 'cheap' | 'expensive';
@@ -263,10 +265,15 @@ export function Binder({ setId }: { setId: string }) {
 
   const currentCopyName =
     view === ALL ? 'All copies' : view === BULK ? 'Bulk / extras' : sc.copies.find((c) => c.id === view)?.name;
+  const shell = binderShellVars(sc.binderColor);
+  const headAccent = binderAccentStyle(sc.binderColor);
 
   return (
     <div>
-      <div className="binder-head">
+      <div
+        className={['binder-head', shell ? 'has-binder-color' : ''].filter(Boolean).join(' ')}
+        style={headAccent as CSSProperties | undefined}
+      >
         <a className="btn ghost" href={href.library()}><BackIcon /> Library</a>
         <SetLogo src={summary.logo} name={summary.name} />
         <div className="binder-title">
@@ -285,7 +292,10 @@ export function Binder({ setId }: { setId: string }) {
           </span>
         </div>
         <div className="spacer" />
-        <CopySwitcher sc={sc} view={view} onChange={setView} onManage={() => setManage(true)} />
+        <div className="row binder-head-actions" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <CopySwitcher sc={sc} view={view} onChange={setView} onManage={() => setManage(true)} />
+          <BinderColorPicker setId={setId} color={sc.binderColor} />
+        </div>
       </div>
 
       {loading && (
@@ -506,6 +516,8 @@ export function Binder({ setId }: { setId: string }) {
                   focusSlotKey={focusSlotKey}
                   onFocusApplied={() => setFocusSlotKey(null)}
                   highlightSlotKey={highlightSlotKey}
+                  shellStyle={shell?.style as CSSProperties | undefined}
+                  shellClassName={shell ? `tinted binder-tone-${shell.tone}` : undefined}
                   cover={
                     <div className="cover-inner">
                       {summary.logo && <SetLogo src={summary.logo} name={summary.name} />}
@@ -577,7 +589,10 @@ export function Binder({ setId }: { setId: string }) {
               )}
             </div>
           ) : (
-            <div className="binder-wrap">
+            <div
+              className={['binder-wrap', shell ? `tinted binder-tone-${shell.tone}` : ''].filter(Boolean).join(' ')}
+              style={shell?.style as CSSProperties | undefined}
+            >
               <div className="empty-state">
                 {view === BULK
                   ? 'No bulk or extras for this set yet. Scan a spare card, or add extras from a card’s details.'

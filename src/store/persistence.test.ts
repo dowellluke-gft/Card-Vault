@@ -84,6 +84,27 @@ describe('normalize', () => {
     expect(out.activity?.[0].kind).toBe('purchase');
   });
 
+  it('keeps a valid binderColor and drops invalid ones', () => {
+    const out = normalize({
+      sets: {
+        ok: {
+          copies: [{ id: 'c1', name: 'Copy 1' }],
+          owned: {},
+          extras: {},
+          binderColor: '#8B1E24',
+        },
+        bad: {
+          copies: [{ id: 'c1', name: 'Copy 1' }],
+          owned: {},
+          extras: {},
+          binderColor: 'not-a-color',
+        },
+      },
+    });
+    expect(out.sets.ok.binderColor).toBe('#8b1e24');
+    expect(out.sets.bad.binderColor).toBeUndefined();
+  });
+
   it('keeps bulk rows and drops incomplete ones', () => {
     const out = normalize({
       bulk: [

@@ -224,7 +224,11 @@ export interface ActivityFilterState {
   sets: string[];
   copies: string[];
   kinds: string[];
+  /** Coarse kind groups (binder / purchases / spares / …). */
+  groups: string[];
   rarities: string[];
+  /** empty | live | backfilled */
+  origin: string;
   q: string;
   sort: string;
   fromDate: string;
@@ -235,7 +239,9 @@ export const EMPTY_ACTIVITY_FILTERS: ActivityFilterState = {
   sets: [],
   copies: [],
   kinds: [],
+  groups: [],
   rarities: [],
+  origin: '',
   q: '',
   sort: 'newest',
   fromDate: '',
@@ -427,20 +433,28 @@ export interface ActivityChipOptions {
   sets: readonly string[];
   copies: readonly string[];
   kinds: readonly string[];
+  groups: readonly string[];
   rarities: readonly string[];
 }
 
 export function activityActiveChips(
   filters: ActivityFilterState,
-  labels: { setName: (id: string) => string; kindLabel: (k: string) => string },
+  labels: {
+    setName: (id: string) => string;
+    kindLabel: (k: string) => string;
+    groupLabel?: (g: string) => string;
+  },
   options: ActivityChipOptions,
 ): ActiveChip[] {
   const chips: ActiveChip[] = [
     ...chipsForDimension('sets', filters.sets, options.sets, labels.setName, 'All sets'),
     ...chipsForDimension('copies', filters.copies, options.copies, (n) => n, 'All copies'),
+    ...chipsForDimension('groups', filters.groups, options.groups, (g) => labels.groupLabel?.(g) ?? g, 'All groups'),
     ...chipsForDimension('kinds', filters.kinds, options.kinds, labels.kindLabel, 'All types'),
     ...chipsForDimension('rarities', filters.rarities, options.rarities, (r) => r, 'All rarities'),
   ];
+  if (filters.origin === 'live') chips.push({ key: 'origin', dimension: 'origin', value: 'live', label: 'Live only' });
+  if (filters.origin === 'backfilled') chips.push({ key: 'origin', dimension: 'origin', value: 'backfilled', label: 'Backfilled only' });
   if (filters.fromDate) chips.push({ key: 'fromDate', dimension: 'fromDate', value: filters.fromDate, label: `From ${filters.fromDate}` });
   if (filters.toDate) chips.push({ key: 'toDate', dimension: 'toDate', value: filters.toDate, label: `To ${filters.toDate}` });
   if (filters.q.trim()) chips.push({ key: 'q', dimension: 'q', value: filters.q, label: `“${filters.q.trim()}”` });
@@ -451,7 +465,8 @@ export function removeActivityChip(filters: ActivityFilterState, chip: ActiveChi
   if (chip.dimension === 'fromDate') return { ...filters, fromDate: '' };
   if (chip.dimension === 'toDate') return { ...filters, toDate: '' };
   if (chip.dimension === 'q') return { ...filters, q: '' };
-  const key = chip.dimension as 'sets' | 'copies' | 'kinds' | 'rarities';
+  if (chip.dimension === 'origin') return { ...filters, origin: '' };
+  const key = chip.dimension as 'sets' | 'copies' | 'kinds' | 'groups' | 'rarities';
   const list = filters[key];
   if (!Array.isArray(list)) return filters;
   if (chip.value === ALL_SENTINEL) return { ...filters, [key]: clearMulti() };
@@ -459,7 +474,9 @@ export function removeActivityChip(filters: ActivityFilterState, chip: ActiveChi
   return { ...filters, [key]: next.length ? next : clearMulti() };
 }
 
-export function matchesDateRange(at: number, fromDate: string, toDate: string): boolean {
+export function matchesDateRange(at: number, fromDate: string, toDate: string, undated = false): boolean {
+  // Undated/"before tracking" rows only show when no date bounds are set.
+  if (undated || at <= 0) return !fromDate && !toDate;
   const fromMs = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : 0;
   const toMs = toDate ? new Date(`${toDate}T23:59:59.999`).getTime() : Infinity;
   return at >= fromMs && at <= toMs;

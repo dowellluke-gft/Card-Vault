@@ -1,9 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { downscaleJpeg } from '../lib/scan/imageFile';
 import { binderPhotoId, loadCardPhoto, removeCardPhoto, saveCardPhoto } from '../lib/scan/photos';
+import { logPhotoActivity } from '../store/collection';
 
 /** The physical card photo for this printing. Stored on this device, next to our artwork. */
-export function YourCardPhoto({ setId, slotKey, cardName }: { setId: string; slotKey: string; cardName: string }) {
+export function YourCardPhoto({
+  setId,
+  slotKey,
+  cardName,
+  setName,
+  localId,
+  variantLabel,
+}: {
+  setId: string;
+  slotKey: string;
+  cardName: string;
+  setName?: string;
+  localId?: string;
+  variantLabel?: string;
+}) {
   const id = binderPhotoId(setId, slotKey);
   const [url, setUrl] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -38,6 +53,7 @@ export function YourCardPhoto({ setId, slotKey, cardName }: { setId: string; slo
     try {
       const jpeg = await downscaleJpeg(file, 1024, 0.82);
       await saveCardPhoto('binder', id, jpeg);
+      logPhotoActivity('photo_saved', { setId, slotKey, cardName, setName, localId, variantLabel });
       replaceUrl(URL.createObjectURL(jpeg), urlRef, setUrl);
       setOpen(false);
     } catch {
@@ -51,6 +67,7 @@ export function YourCardPhoto({ setId, slotKey, cardName }: { setId: string; slo
     setBusy(true);
     try {
       await removeCardPhoto('binder', id);
+      logPhotoActivity('photo_removed', { setId, slotKey, cardName, setName, localId, variantLabel });
       replaceUrl(null, urlRef, setUrl);
       setOpen(false);
     } catch {

@@ -1,6 +1,7 @@
 // Combines two versions of the same collection (e.g. two devices saved at nearly the same moment).
 // Each set keeps whichever side changed it most recently, so editing different sets never clashes.
-import type { ActivityEntry } from '../store/activity';
+import { mergeActivityLogs } from '../store/activity';
+import { mergeBackfilledAt } from '../store/activityBackfill';
 import { mergeBulkLists } from '../store/bulk';
 import type { CollectionState, Expense, Snapshot } from '../store/types';
 
@@ -24,12 +25,6 @@ export function mergeForSync(local: CollectionState, remote: CollectionState): C
     if (!cur || s.at > cur.at) snaps.set(k, s);
   }
 
-  // Activity is append-only by event id (purchase / placed / unplaced / undone).
-  const activity = new Map<string, ActivityEntry>();
-  for (const e of [...(remote.activity ?? []), ...(local.activity ?? [])]) {
-    if (e?.id) activity.set(e.id, e);
-  }
-
   const newer = (local.updatedAt ?? 0) >= (remote.updatedAt ?? 0) ? local : remote;
   const bulk = mergeBulkLists(local.bulk, remote.bulk, local.deletedBulkIds, remote.deletedBulkIds);
   return {
@@ -39,9 +34,10 @@ export function mergeForSync(local: CollectionState, remote: CollectionState): C
     snapshots: [...snaps.values()].sort((a, b) => a.at - b.at),
     settings: newer.settings,
     deletedExpenseIds: deleted.size ? [...deleted].slice(-500) : undefined,
-    activity: [...activity.values()].sort((a, b) => a.at - b.at).slice(-2000),
+    activity: mergeActivityLogs(remote.activity ?? [], local.activity ?? [], 2000),
     bulk: bulk.bulk,
     deletedBulkIds: bulk.deletedBulkIds,
+    activityBackfilledAt: mergeBackfilledAt(local, remote),
     updatedAt: Math.max(local.updatedAt ?? 0, remote.updatedAt ?? 0),
   };
 }

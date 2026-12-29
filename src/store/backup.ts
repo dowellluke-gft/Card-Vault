@@ -2,6 +2,8 @@
 // Both include the set and copy every card belongs to, extras, and expenses.
 import { parseCsv, toCsv } from '../lib/csv';
 import type { SetData } from '../data/types';
+import { mergeActivityLogs } from './activity';
+import { mergeBackfilledAt } from './activityBackfill';
 import { mergeBulkLists } from './bulk';
 import { normalize } from './persistence';
 import { emptyCollection, MAX_COPIES, type CollectionState, type Condition, CONDITIONS } from './types';
@@ -241,14 +243,8 @@ export function mergeCollections(current: CollectionState, incoming: CollectionS
   const snaps = new Map(out.snapshots.map((s) => [snapKey(s), s]));
   for (const s of incoming.snapshots) if (!snaps.has(snapKey(s))) snaps.set(snapKey(s), s);
   out.snapshots = [...snaps.values()].sort((a, b) => a.at - b.at);
-  const actHave = new Set((out.activity ?? []).map((e) => e.id));
-  for (const e of incoming.activity ?? []) {
-    if (!actHave.has(e.id)) {
-      (out.activity ??= []).push(e);
-      actHave.add(e.id);
-    }
-  }
-  if (out.activity) out.activity.sort((a, b) => a.at - b.at);
+  out.activity = mergeActivityLogs(incoming.activity ?? [], out.activity ?? []);
+  out.activityBackfilledAt = mergeBackfilledAt(current, incoming);
   const bulk = mergeBulkLists(out.bulk, incoming.bulk, out.deletedBulkIds, incoming.deletedBulkIds);
   out.bulk = bulk.bulk;
   out.deletedBulkIds = bulk.deletedBulkIds;

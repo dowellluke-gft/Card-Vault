@@ -9,7 +9,7 @@ import { useCatalog } from '../lib/useCatalog';
 import { ownedCountFor } from '../store/stats';
 import { binderSlots } from '../store/binderSlots';
 import { removeAddedCard, setMyPrice, useCollection } from '../store/collection';
-import { activityForSlot, activityKindLabel } from '../store/activity';
+import { activityForSlot, activityKindLabel, activityWhen } from '../store/activity';
 import { PENDING_ART, hiResFor, publicUrl } from '../data/images';
 import { Modal } from './Modal';
 import { CopiesEditor } from './CopiesEditor';
@@ -265,7 +265,14 @@ export function CardDetail({
             )}
           </div>
 
-          <YourCardPhoto setId={setId} slotKey={slot.key} cardName={slot.name} />
+          <YourCardPhoto
+            setId={setId}
+            slotKey={slot.key}
+            cardName={slot.name}
+            setName={data.name}
+            localId={slot.localId}
+            variantLabel={slot.variantLabel}
+          />
 
           <h3 className="dh">Your copies — {slot.variantLabel}</h3>
           <CopiesEditor setId={setId} setName={data.name} sc={sc} slot={slot} />
@@ -283,8 +290,8 @@ export function CardDetail({
                     {e.note && <span className="muted"> · {e.note}</span>}
                     {e.locationLabel && <div className="muted small">{e.locationLabel}</div>}
                   </div>
-                  <time className="muted small" dateTime={new Date(e.at).toISOString()}>
-                    {new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                  <time className="muted small" dateTime={activityWhen(e).iso}>
+                    {activityWhen(e).label}
                   </time>
                 </li>
               ))}

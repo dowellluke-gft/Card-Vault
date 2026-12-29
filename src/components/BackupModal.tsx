@@ -64,7 +64,9 @@ export function BackupModal({ onClose }: { onClose: () => void }) {
             settings: pending.state.settings ?? cur.settings,
             snapshots: pending.state.snapshots.length ? pending.state.snapshots : cur.snapshots,
           };
-    await replaceCollection(next);
+    await replaceCollection(next, {
+      note: mode === 'merge' ? 'Merged backup into collection' : 'Replaced collection from backup',
+    });
     const s = summarize(next);
     setDone(`${mode === 'merge' ? 'Merged' : 'Imported'} — you now have ${s.cards.toLocaleString()} cards marked across ${s.sets} sets and ${s.expenses} expenses.`);
     setPending(null);

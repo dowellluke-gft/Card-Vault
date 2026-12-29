@@ -80,8 +80,7 @@ export function normalize(raw: unknown): CollectionState {
           typeof e.groupId === 'string' &&
           typeof e.at === 'number' &&
           typeof e.kind === 'string' &&
-          typeof e.setId === 'string' &&
-          typeof e.slotKey === 'string',
+          typeof e.setId === 'string',
       )
     : [];
   return {
@@ -97,6 +96,7 @@ export function normalize(raw: unknown): CollectionState {
       return bulk.length ? bulk : undefined;
     })(),
     deletedBulkIds: Array.isArray(r.deletedBulkIds) ? r.deletedBulkIds.filter((x) => typeof x === 'string').slice(-500) : undefined,
+    activityBackfilledAt: typeof r.activityBackfilledAt === 'number' ? r.activityBackfilledAt : undefined,
     updatedAt: r.updatedAt ?? Date.now(),
   };
 }

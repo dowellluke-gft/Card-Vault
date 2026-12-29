@@ -121,6 +121,11 @@ export interface CollectionState {
   bulk?: BulkEntry[];
   /** Bulk rows removed, so another device does not put them back. */
   deletedBulkIds?: string[];
+  /**
+   * When history from before activity tracking was reconstructed (epoch ms). Additive optional field.
+   * Older app versions drop it when they save, which is safe: running the backfill again adds nothing new.
+   */
+  activityBackfilledAt?: number;
   updatedAt: number;
 }
 

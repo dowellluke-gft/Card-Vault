@@ -4,6 +4,7 @@ import type { Slot } from '../data/types';
 import type { ActivityEntry } from '../store/activity';
 
 export const UNKNOWN_CARD = 'Card name not loaded yet';
+export const UNKNOWN_SET = 'Set name not loaded yet';
 
 export interface ActivityNameSources {
   setName: (setId: string) => string | undefined;
@@ -31,8 +32,7 @@ export function withActivityNames(log: ActivityEntry[], src: ActivityNameSources
     if (!e.setId) {
       if (!e.setName) patch.setName = 'General';
     } else if (!e.setName || e.setName === e.setId) {
-      const name = src.setName(e.setId);
-      if (name && name !== e.setName) patch.setName = name;
+      patch.setName = src.setName(e.setId) ?? UNKNOWN_SET;
     }
     if (needsCardName(e)) {
       const { byKey, byCard } = slotsOf(e.setId);

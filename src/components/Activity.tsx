@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { needsCardName, needsSealedName, withActivityNames } from '../lib/activityNames';
+import { needsCardName, needsSealedName, UNKNOWN_SET, withActivityNames } from '../lib/activityNames';
 import { useCatalog } from '../lib/useCatalog';
 import { href } from '../lib/router';
 import { money } from '../lib/format';
@@ -58,7 +58,7 @@ export function Activity() {
   const sealedBySet = useSealedMany(idsWhere(needsSealedName));
   // Sets never opened on this device are downloaded in the background, as on the home screen.
   const loadingNames = useBackgroundPriceUpdates((catalog?.sets ?? []).filter((s) => unnamedSets.includes(s.id)));
-  const setName = (id: string) => (id ? (catalog?.sets.find((s) => s.id === id)?.name ?? cachedSets[id]?.name ?? id) : 'General');
+  const setName = (id: string) => (id ? (catalog?.sets.find((s) => s.id === id)?.name ?? cachedSets[id]?.name ?? UNKNOWN_SET) : 'General');
   const log = useMemo(
     () =>
       withActivityNames(rawLog, {

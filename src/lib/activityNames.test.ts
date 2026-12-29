@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Slot } from '../data/types';
 import { activityWhen, type ActivityEntry } from '../store/activity';
-import { UNKNOWN_CARD, withActivityNames } from './activityNames';
+import { UNKNOWN_CARD, UNKNOWN_SET, withActivityNames } from './activityNames';
 
 const entry = (over: Partial<ActivityEntry>): ActivityEntry => ({ id: 'x', groupId: 'x', at: 0, kind: 'added', setId: 'sv03.5', setName: 'sv03.5', ...over });
 const pikachu = { key: 'sv03.5-025|normal', cardId: 'sv03.5-025', localId: '025', name: 'Pikachu', rarity: 'Common', variantLabel: 'Normal' } as Slot;
@@ -22,6 +22,9 @@ describe('withActivityNames', () => {
   });
   it('never falls back to the slot key', () => {
     expect(withActivityNames([entry({ slotKey: 'other-1|normal' })], src)[0].cardName).toBe(UNKNOWN_CARD);
+  });
+  it('never falls back to the set id', () => {
+    expect(withActivityNames([entry({ setId: 'zz9', setName: 'zz9' })], src)[0].setName).toBe(UNKNOWN_SET);
   });
   it('names sealed products', () => {
     const named = withActivityNames([entry({ kind: 'sealed_added', sealedId: '9', sealedName: 'Product 9' }), entry({ kind: 'sealed_added', sealedId: '8', sealedName: 'Product 8' })], src);

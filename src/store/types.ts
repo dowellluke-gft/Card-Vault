@@ -122,9 +122,8 @@ export interface CollectionState {
   /** Bulk rows removed, so another device does not put them back. */
   deletedBulkIds?: string[];
   /**
-   * When this device last ran the idempotent activity backfill (epoch ms).
-   * Additive optional field — schema stays 1. Other devices still safe: backfill
-   * ids are deterministic (`bf:…`) so merge unions without duplicates.
+   * When history from before activity tracking was reconstructed (epoch ms). Additive optional field.
+   * Older app versions drop it when they save, which is safe: running the backfill again adds nothing new.
    */
   activityBackfilledAt?: number;
   updatedAt: number;

@@ -479,6 +479,7 @@ export function addExpense(e: Omit<Expense, 'id'>) {
       kind: 'expense_added',
       setId: row.setId ?? '',
       setName: row.setId ?? 'General',
+      expenseId: row.id,
       price: row.amount,
       note: row.note ? `${row.date} · ${row.note}` : row.date,
     };
@@ -502,6 +503,7 @@ export function updateExpense(id: string, patch: Partial<Omit<Expense, 'id'>>) {
       kind: 'expense_updated',
       setId: row.setId ?? '',
       setName: row.setId ?? 'General',
+      expenseId: row.id,
       price: row.amount,
       note: row.note ? `${row.date} · ${row.note}` : row.date,
     };
@@ -529,6 +531,7 @@ export function deleteExpense(id: string) {
           kind: 'expense_removed',
           setId: prev.setId ?? '',
           setName: prev.setId ?? 'General',
+          expenseId: prev.id,
           price: prev.amount,
           note: prev.note ? `Removed · ${prev.note}` : 'Removed expense',
         }
@@ -943,6 +946,7 @@ export function setMyPrice(setId: string, slotKey: string, price: number | null,
       variantLabel: meta?.variantLabel,
       rarity: meta?.rarity,
       price: next ?? null,
+      prevPrice: clearing ? undefined : prev,
       note: clearing ? (prev != null ? `Cleared (was $${prev})` : 'Cleared') : `Set to $${next}`,
     };
     return {
@@ -1064,8 +1068,9 @@ export function markActivityPlaced(groupId: string): boolean {
     readOnlyNotice?.();
     return false;
   }
-  if (reduceActivity(state.activity ?? [], { type: 'placed', groupId, at: Date.now(), id: 'probe' }).length === (state.activity ?? []).length)
-    return false;
+  // Compare the list itself: at the size cap, a successful change can leave the length the same.
+  const log = state.activity ?? [];
+  if (reduceActivity(log, { type: 'placed', groupId, at: Date.now(), id: 'probe' }) === log) return false;
   update((s) => ({ ...s, activity: reduceActivity(s.activity ?? [], { type: 'placed', groupId, at: Date.now(), id: uid() }) }));
   return true;
 }
@@ -1075,8 +1080,9 @@ export function undoMarkPlaced(groupId: string): boolean {
     readOnlyNotice?.();
     return false;
   }
-  if (reduceActivity(state.activity ?? [], { type: 'unplaced', groupId, at: Date.now(), id: 'probe' }).length === (state.activity ?? []).length)
-    return false;
+  // Compare the list itself: at the size cap, a successful change can leave the length the same.
+  const log = state.activity ?? [];
+  if (reduceActivity(log, { type: 'unplaced', groupId, at: Date.now(), id: 'probe' }) === log) return false;
   update((s) => ({ ...s, activity: reduceActivity(s.activity ?? [], { type: 'unplaced', groupId, at: Date.now(), id: uid() }) }));
   return true;
 }

@@ -1,13 +1,17 @@
 import { useMemo } from 'react';
+import { needsCardName, needsSealedName, withActivityNames } from '../lib/activityNames';
 import { useCatalog } from '../lib/useCatalog';
 import { href } from '../lib/router';
 import { money } from '../lib/format';
+import { useSealedMany } from '../lib/useSealed';
+import { useBackgroundPriceUpdates, useCachedSets } from '../lib/useSetData';
 import { SearchIcon } from './Icons';
 import {
   ACTIVITY_FILTER_KINDS,
   ACTIVITY_KIND_GROUPS,
   activityGroupOf,
   activityKindLabel,
+  activityWhen,
   pendingPlacements,
   type ActivityEntry,
 } from '../store/activity';
@@ -40,27 +44,36 @@ function entryTitle(e: ActivityEntry): string {
   if (e.sealedName) return e.sealedName;
   if (e.cardName && e.localId) return `#${e.localId} ${e.cardName}`;
   if (e.cardName) return e.cardName;
-  if (e.slotKey) return e.slotKey;
   if (e.kind.startsWith('expense_')) return e.note?.split(' · ')[0] || 'Expense';
   return activityKindLabel(e.kind);
-}
-
-function formatWhen(e: ActivityEntry) {
-  if (e.undated || e.at <= 0) return 'Before tracking began';
-  return new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export function Activity() {
   const collection = useCollection();
   const { catalog } = useCatalog();
-  const log = collection.activity ?? [];
+  const rawLog = collection.activity ?? [];
+  const idsWhere = (test: (e: ActivityEntry) => boolean) => [...new Set(rawLog.filter(test).map((e) => e.setId))].sort();
+  const unnamedSets = idsWhere(needsCardName);
+  const cachedSets = useCachedSets(unnamedSets);
+  const sealedBySet = useSealedMany(idsWhere(needsSealedName));
+  // Sets never opened on this device are downloaded in the background, as on the home screen.
+  const loadingNames = useBackgroundPriceUpdates((catalog?.sets ?? []).filter((s) => unnamedSets.includes(s.id)));
+  const setName = (id: string) => (id ? (catalog?.sets.find((s) => s.id === id)?.name ?? cachedSets[id]?.name ?? id) : 'General');
+  const log = useMemo(
+    () =>
+      withActivityNames(rawLog, {
+        setName,
+        slotsBySet: Object.fromEntries(unnamedSets.map((id) => [id, [...(cachedSets[id]?.slots ?? []), ...(collection.sets[id]?.added ?? [])]])),
+        sealedBySet,
+      }),
+    [rawLog, catalog, cachedSets, sealedBySet, collection.sets], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const pending = pendingPlacements(log);
   const readOnly = isReadOnly();
   const [filtersRaw, setFilters] = useSessionState<ActivityFilterState>(SESSION_KEY, EMPTY_ACTIVITY_FILTERS);
   // Older sessions may lack newer filter fields (groups / origin).
   const filters: ActivityFilterState = { ...EMPTY_ACTIVITY_FILTERS, ...filtersRaw };
 
-  const setName = (id: string) => catalog?.sets.find((s) => s.id === id)?.name ?? id;
   const patch = (partial: Partial<ActivityFilterState>) => setFilters((f) => ({ ...EMPTY_ACTIVITY_FILTERS, ...f, ...partial }));
 
   const setIds = useMemo(() => {
@@ -173,6 +186,7 @@ export function Activity() {
         <span className="muted small">
           {pending.length ? `${pending.length} to place in binder · ` : ''}
           {log.length.toLocaleString()} logged event{log.length === 1 ? '' : 's'}
+          {loadingNames ? ` · ${loadingNames}` : ''}
         </span>
       </div>
 
@@ -194,8 +208,8 @@ export function Activity() {
                     {e.setName} · {e.copyName ?? 'copy'}
                     {e.locationLabel ? ` · ${e.locationLabel}` : ''}
                   </div>
-                  <time className="muted small" dateTime={e.undated || e.at <= 0 ? undefined : new Date(e.at).toISOString()}>
-                    {formatWhen(e)}
+                  <time className="muted small" dateTime={activityWhen(e).iso}>
+                    {activityWhen(e).label}
                   </time>
                 </div>
                 {!readOnly && (
@@ -323,8 +337,8 @@ export function Activity() {
                   {e.locationLabel ? ` · ${e.locationLabel}` : ''}
                   {e.note ? ` · ${e.note}` : ''}
                 </div>
-                <time className="muted small" dateTime={e.undated || e.at <= 0 ? undefined : new Date(e.at).toISOString()}>
-                  {formatWhen(e)}
+                <time className="muted small" dateTime={activityWhen(e).iso}>
+                  {activityWhen(e).label}
                 </time>
               </div>
               {!readOnly && (e.kind === 'purchase' || e.kind === 'unplaced') && pending.some((p) => p.groupId === e.groupId && p.id === e.id) && (

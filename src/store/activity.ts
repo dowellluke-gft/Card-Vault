@@ -1,6 +1,8 @@
 // Activity / reminder log: purchases, binder adds/removes, sealed changes, price edits.
 // Append-only events. Pending "to place" status is derived from the latest event per purchase groupId.
 
+import { dropCovered, fitBackfill } from './backfillRows';
+
 export const MAX_ACTIVITY_ENTRIES = 1500;
 
 export type ActivityKind =
@@ -59,12 +61,21 @@ export interface ActivityEntry {
   sealedName?: string;
   sealedQty?: number;
   sealedPrevQty?: number;
+  /** Which expense an expense_* event is about. */
+  expenseId?: string;
+  /** On price_set: your earlier price, when it replaced one. */
+  prevPrice?: number;
   /** Short human note (e.g. price change). */
   note?: string;
   /** Reconstructed from existing data (inception backfill). */
   backfilled?: boolean;
   /** No trustworthy timestamp — UI shows "Before tracking began". */
   undated?: boolean;
+  /**
+   * Backfilled summary of many items in one set and copy: the slot keys / ids it stands for. Kept so
+   * two devices' summaries combine exactly and items the real log covers can be taken out.
+   */
+  summaryKeys?: string[];
 }
 
 /** Coarse groups for the Activity filter (OR within a group). */
@@ -163,11 +174,17 @@ export function reduceActivity(log: ActivityEntry[], action: ActivityAction): Ac
 }
 
 /**
- * Cap log size for sync payloads. Always keep the latest event for every still-pending
+ * Cap log size for sync payloads. Backfilled rows give way first (they shrink to summaries, then go), so
+ * they never cost a real entry. Among real entries, always keep the latest event for every still-pending
  * purchase group, then fill the rest with the newest remaining entries.
  */
 export function trimActivity(log: ActivityEntry[], max = MAX_ACTIVITY_ENTRIES): ActivityEntry[] {
   if (log.length <= max) return log;
+  const real = log.filter((e) => !e.backfilled);
+  if (real.length < log.length) {
+    const kept = trimActivity(real, max);
+    return [...fitBackfill(log.filter((e) => e.backfilled), max - kept.length), ...kept];
+  }
   const pendingIds = new Set(pendingPlacements(log).map((e) => e.groupId));
   const keep = new Set<string>();
   // Keep every event in still-pending groups (small), then newest overall.
@@ -176,6 +193,24 @@ export function trimActivity(log: ActivityEntry[], max = MAX_ACTIVITY_ENTRIES): 
   }
   for (let i = log.length - 1; i >= 0 && keep.size < max; i--) keep.add(log[i].id);
   return log.filter((e) => keep.has(e.id));
+}
+
+/**
+ * Combine two copies of the log. Real entries are joined by id; `maxReal` caps only those. Backfilled rows
+ * are then reduced to what the combined real log doesn't cover and what still fits. They go first in the
+ * list because app versions without backfill drop from the front when they trim.
+ */
+export function mergeActivityLogs(base: ActivityEntry[], over: ActivityEntry[], maxReal = Infinity): ActivityEntry[] {
+  const byId = new Map<string, ActivityEntry>();
+  const backfilled: ActivityEntry[] = [];
+  for (const e of [...base, ...over]) {
+    if (!e?.id) continue;
+    if (e.backfilled) backfilled.push(e);
+    else byId.set(e.id, e);
+  }
+  const real = [...byId.values()].sort((a, b) => a.at - b.at);
+  const kept = real.length > maxReal ? real.slice(-maxReal) : real;
+  return [...fitBackfill(dropCovered(backfilled, real), MAX_ACTIVITY_ENTRIES - kept.length), ...kept];
 }
 
 export function activityKindLabel(kind: ActivityKind): string {
@@ -239,6 +274,13 @@ export function activityKindLabel(kind: ActivityKind): string {
     case 'backup_merged':
       return 'Backup imported';
   }
+}
+
+/** When an event happened, for display. Undated history never shows a made-up date. */
+export function activityWhen(e: ActivityEntry): { iso?: string; label: string } {
+  if (e.undated || e.at <= 0) return { label: 'Before tracking began' };
+  const d = new Date(e.at);
+  return { iso: d.toISOString(), label: d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) };
 }
 
 /** Activity kinds offered in the Activity tab filter. */

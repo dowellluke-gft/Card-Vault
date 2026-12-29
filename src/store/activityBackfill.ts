@@ -1,224 +1,178 @@
 /**
- * One-time, idempotent reconstruction of activity from existing collection data.
- * Deterministic ids (`bf:…`) so re-runs and multi-device sync do not duplicate.
- * Undated history uses at=0 + undated:true → UI shows "Before tracking began".
+ * Reconstructs activity from existing collection data, once.
+ * Ids are deterministic (`bf:…`) and anything already in the log is skipped, so running it again
+ * (another device, or an older app version that dropped the flag) adds nothing new.
  */
+import { RENAMED_CARDS } from '../data/setPromos';
+import { MAX_ACTIVITY_ENTRIES, type ActivityEntry } from './activity';
+import { BEFORE_TRACKING_AT, dropCovered, fitBackfill, trackedKeys } from './backfillRows';
 import type { CollectionState } from './types';
-import { reduceActivity, type ActivityEntry, type ActivityKind } from './activity';
-
-/** Epoch used when no trustworthy timestamp exists (sorts oldest; not a real date). */
-export const BEFORE_TRACKING_AT = 0;
-
-export interface BackfillPreview {
-  counts: Partial<Record<ActivityKind, number>>;
-  undated: number;
-  dated: number;
-  entries: ActivityEntry[];
-  /** True when nothing new would be added (already backfilled or empty). */
-  noop: boolean;
-}
 
 function expenseAt(date: string): number | null {
-  // YYYY-MM-DD → local noon to avoid TZ day shifts in the list.
+  // Local noon, so time zones don't shift the day shown in the list.
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
   if (!m) return null;
   const t = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0).getTime();
   return Number.isFinite(t) ? t : null;
 }
 
-function entry(
-  partial: Omit<ActivityEntry, 'groupId'> & { groupId?: string },
-): ActivityEntry {
-  return {
-    ...partial,
-    groupId: partial.groupId ?? partial.id,
-    backfilled: true,
-  };
+type Row = Omit<ActivityEntry, 'groupId' | 'at' | 'backfilled' | 'undated'>;
+
+function row(partial: Row, at: number | null = null): ActivityEntry {
+  const dated = at != null && at > 0;
+  return { ...partial, groupId: partial.id, at: dated ? at : BEFORE_TRACKING_AT, undated: dated ? undefined : true, backfilled: true };
 }
 
-/** Build candidate backfill rows without mutating state. Skips ids already in the log. */
-export function previewActivityBackfill(state: CollectionState): BackfillPreview {
-  const existing = new Set((state.activity ?? []).map((e) => e.id));
+/** One row for every card, extra, bulk entry, sealed product, custom price and expense in the collection. */
+function rowsFromCollection(state: CollectionState): ActivityEntry[] {
   const out: ActivityEntry[] = [];
-
   for (const [setId, sc] of Object.entries(state.sets)) {
-    const setName = setId;
+    // The real set name is filled in when the list is shown (see lib/activityNames.ts).
+    const set = { setId, setName: setId };
     for (const copy of sc.copies) {
       for (const slotKey of Object.keys(sc.owned[copy.id] ?? {})) {
-        const id = `bf:owned:${setId}:${copy.id}:${slotKey}`;
-        if (existing.has(id)) continue;
         out.push(
-          entry({
-            id,
-            at: BEFORE_TRACKING_AT,
+          row({
+            ...set,
+            id: `bf:owned:${setId}:${copy.id}:${slotKey}`,
             kind: 'added',
-            setId,
-            setName,
             slotKey,
             copyId: copy.id,
             copyName: copy.name,
-            undated: true,
             note: 'Reconstructed from owned cards',
           }),
         );
       }
     }
-
     for (const [slotKey, qty] of Object.entries(sc.extras ?? {})) {
       if (!qty) continue;
-      const id = `bf:extra:${setId}:${slotKey}`;
-      if (existing.has(id)) continue;
       out.push(
-        entry({
-          id,
-          at: BEFORE_TRACKING_AT,
-          kind: 'extras_added',
-          setId,
-          setName,
-          slotKey,
-          undated: true,
-          note: `${qty} extra${qty === 1 ? '' : 's'} · reconstructed`,
-        }),
+        row({ ...set, id: `bf:extra:${setId}:${slotKey}`, kind: 'extras_added', slotKey, note: `${qty} extra${qty === 1 ? '' : 's'} · reconstructed` }),
       );
     }
-
-    for (const [productId, qty] of Object.entries(sc.sealed ?? {})) {
-      if (!qty) continue;
-      const id = `bf:sealed:${setId}:${productId}`;
-      if (existing.has(id)) continue;
-      out.push(
-        entry({
-          id,
-          at: BEFORE_TRACKING_AT,
-          kind: 'sealed_added',
-          setId,
-          setName,
-          sealedId: productId,
-          sealedName: `Product ${productId}`,
-          sealedQty: qty,
-          sealedPrevQty: 0,
-          undated: true,
-          note: `Qty ${qty} · reconstructed`,
-        }),
-      );
-    }
-
-    for (const item of sc.sealedCustom ?? []) {
+    const sealed = [
+      ...Object.entries(sc.sealed ?? {}).map(([id, qty]) => ({ id, qty, name: `Product ${id}` })),
+      ...(sc.sealedCustom ?? []),
+    ];
+    for (const item of sealed) {
       if (!item.qty) continue;
-      const id = `bf:sealed:${setId}:${item.id}`;
-      if (existing.has(id)) continue;
       out.push(
-        entry({
-          id,
-          at: BEFORE_TRACKING_AT,
+        row({
+          ...set,
+          id: `bf:sealed:${setId}:${item.id}`,
           kind: 'sealed_added',
-          setId,
-          setName,
           sealedId: item.id,
           sealedName: item.name,
           sealedQty: item.qty,
           sealedPrevQty: 0,
-          undated: true,
           note: `Qty ${item.qty} · reconstructed`,
         }),
       );
     }
-
     for (const [slotKey, price] of Object.entries(sc.myPrices ?? {})) {
-      const id = `bf:price:${setId}:${slotKey}`;
-      if (existing.has(id)) continue;
-      out.push(
-        entry({
-          id,
-          at: BEFORE_TRACKING_AT,
-          kind: 'price_set',
-          setId,
-          setName,
-          slotKey,
-          price,
-          undated: true,
-          note: `$${price} · reconstructed`,
-        }),
-      );
+      out.push(row({ ...set, id: `bf:price:${setId}:${slotKey}`, kind: 'price_set', slotKey, price, note: `$${price} · reconstructed` }));
     }
   }
 
   for (const b of state.bulk ?? []) {
-    const id = `bf:bulk:${b.id}`;
-    if (existing.has(id)) continue;
     out.push(
-      entry({
-        id,
-        at: typeof b.addedAt === 'number' && b.addedAt > 0 ? b.addedAt : BEFORE_TRACKING_AT,
-        kind: 'bulk_added',
-        setId: b.setId,
-        setName: b.setName,
-        slotKey: b.slotKey,
-        cardName: b.cardName,
-        localId: b.localId,
-        variantLabel: b.variantLabel,
-        rarity: b.rarity,
-        price: b.price,
-        undated: !(typeof b.addedAt === 'number' && b.addedAt > 0),
-        note: b.conditionNote
-          ? `Backfilled · qty ${b.qty} · ${b.conditionNote}`
-          : `Backfilled · qty ${b.qty}`,
-      }),
+      row(
+        {
+          id: `bf:bulk:${b.id}`,
+          kind: 'bulk_added',
+          setId: b.setId,
+          setName: b.setName,
+          slotKey: b.slotKey,
+          cardName: b.cardName,
+          localId: b.localId,
+          variantLabel: b.variantLabel,
+          rarity: b.rarity,
+          price: b.price,
+          note: `Qty ${b.qty} · reconstructed${b.conditionNote ? ` · ${b.conditionNote}` : ''}`,
+        },
+        b.addedAt,
+      ),
     );
   }
 
   for (const e of state.expenses) {
-    const id = `bf:expense:${e.id}`;
-    if (existing.has(id)) continue;
     const at = expenseAt(e.date);
     out.push(
-      entry({
-        id,
-        at: at ?? BEFORE_TRACKING_AT,
-        kind: 'expense_added',
-        setId: e.setId ?? '',
-        setName: e.setId ?? 'General',
-        undated: at == null,
-        price: e.amount,
-        cardName: e.note?.trim() || `Expense · $${e.amount}`,
-        note: at == null ? `$${e.amount} · reconstructed` : `$${e.amount} · ${e.date}${e.note ? ` · ${e.note}` : ''}`,
-      }),
+      row(
+        {
+          id: `bf:expense:${e.id}`,
+          kind: 'expense_added',
+          setId: e.setId ?? '',
+          setName: e.setId ?? 'General',
+          expenseId: e.id,
+          price: e.amount,
+          cardName: e.note?.trim() || 'Expense',
+          note: at == null ? 'Reconstructed' : `${e.date} · reconstructed`,
+        },
+        at,
+      ),
     );
   }
+  return out;
+}
 
-  const counts: Partial<Record<ActivityKind, number>> = {};
-  let undated = 0;
-  let dated = 0;
-  for (const e of out) {
-    counts[e.kind] = (counts[e.kind] ?? 0) + 1;
-    if (e.undated) undated++;
-    else dated++;
+/** Mirrors `migrateSlotKeys`: true when marks under `from` would have been moved to `to`. */
+function slotKeyMoved(from: string, to: string) {
+  const [fromCard, fromVariant = ''] = from.split('|');
+  const [toCard, toVariant = ''] = to.split('|');
+  if (RENAMED_CARDS[fromCard] === toCard) return true;
+  if (fromCard !== toCard) return false;
+  if (fromVariant === 'pending') return true;
+  const had = fromVariant.split('.');
+  const has = toVariant.split('.');
+  return had.length > has.length && has.every((p) => had.includes(p));
+}
+
+/** Rows the log has no entry for yet, including entries logged under a slot key that has since been renamed. */
+function missingFromLog(state: CollectionState): ActivityEntry[] {
+  const log = state.activity ?? [];
+  const last = new Map<string, ActivityEntry>();
+  for (const e of log) {
+    for (const k of trackedKeys(e)) {
+      const cur = last.get(k);
+      if (!cur || e.at >= cur.at) last.set(k, e);
+    }
   }
+  const rows = rowsFromCollection(state);
+  const current = new Set(rows.flatMap(trackedKeys));
+  const split = (k: string) => {
+    const i = k.indexOf('|', k.indexOf('|', k.indexOf('|') + 1) + 1);
+    return [k.slice(0, i), k.slice(i + 1)] as const;
+  };
+  const orphans = new Map<string, string[]>();
+  for (const [k, e] of last) {
+    if (current.has(k) || !/^(own|extra)\|/.test(k) || ['removed', 'undone', 'extras_removed'].includes(e.kind)) continue;
+    const [scope, slotKey] = split(k);
+    orphans.set(scope, [...(orphans.get(scope) ?? []), slotKey]);
+  }
+  return rows.filter((r) => {
+    const [k] = trackedKeys(r);
+    if (last.has(k)) return false;
+    const [scope, slotKey] = split(k);
+    return !orphans.get(scope)?.some((old) => slotKeyMoved(old, slotKey));
+  });
+}
 
+/** Adds the missing history to a collection. Real entries are kept exactly as they are. */
+export function applyActivityBackfill(state: CollectionState, now = Date.now()): CollectionState {
+  if (state.activityBackfilledAt) return state;
+  const log = state.activity ?? [];
+  const real = log.filter((e) => !e.backfilled);
+  const existing = log.filter((e) => e.backfilled);
+  const rows = dropCovered([...existing, ...missingFromLog(state)], real);
   return {
-    counts,
-    undated,
-    dated,
-    entries: out,
-    noop: out.length === 0,
+    ...state,
+    activity: [...fitBackfill(rows, MAX_ACTIVITY_ENTRIES - real.length), ...real],
+    activityBackfilledAt: now,
   };
 }
 
-/**
- * Apply backfill to a collection document. Idempotent via deterministic ids.
- * Sets activityBackfilledAt so init skips re-running on this device (other devices
- * still safe: same ids merge by union).
- */
-export function applyActivityBackfill(state: CollectionState, now = Date.now()): CollectionState {
-  if (state.activityBackfilledAt) return state;
-  const { entries } = previewActivityBackfill(state);
-  if (!entries.length) {
-    return { ...state, activityBackfilledAt: now };
-  }
-  let activity = state.activity ?? [];
-  for (const e of entries) {
-    if (activity.some((x) => x.id === e.id)) continue;
-    activity = reduceActivity(activity, { type: 'append', entry: e });
-  }
-  return { ...state, activity, activityBackfilledAt: now };
+/** Done only if both sides were done; otherwise the backfill runs again and fills in whichever side was missing. */
+export function mergeBackfilledAt(a: CollectionState, b: CollectionState): number | undefined {
+  return a.activityBackfilledAt && b.activityBackfilledAt ? Math.max(a.activityBackfilledAt, b.activityBackfilledAt) : undefined;
 }
